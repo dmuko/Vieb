@@ -203,11 +203,11 @@ mikä näkymä on päällimmäisenä, tässä järjestyksessä: dialogi/sheet �
 |---|---|
 | **Asetukset** | `j/k` rivi, `h/l` osio, `gg/G`, `/` hakukenttä (nykyinen ⌘F), `<cr>`/`<space>` vaihtaa kytkimen tai avaa valinnan, `Esc` poistaa valinnan. Vim-tilassa hakukenttä ei ota näppäimiä avattaessa; Return hakukentässä palauttaa näppäimet ensimmäiseen löydettyyn riviin. Advanced-taitos on oma rivinsä. Usean rivin asetuksessa jokainen rivi on oma rivinsä. |
 | **Historia, lataukset, kirjanmerkit** | `j/k`, `u` viisi riviä ylös, `gg/G`, `/` haku, `<cr>` avaa tässä välilehdessä, `O` avaa uuteen välilehteen, `yy` kopioi osoitteen, `dd` poistaa (kirjanmerkkikansio, jossa on jotain, kysyy ensin), `h/l` sulkee/avaa kansion tai siirtyy kansioon ja sieltä ulos (kirjanmerkit). Listoissa, joista voi poistaa, `d` on `dd`:n alku eikä enää puoli sivua. Latauksissa `<cr>` avaa tiedoston (käynnissä oleva tauotetaan, jatketaan tai yritetään uudelleen), `O` näyttää sen Finderissa, `dd` poistaa listalta (tiedosto jää) tai peruu käynnissä olevan. Vim-tilassa hakukenttä ei ota näppäimiä avattaessa. |
-| **Välilehtilista** (sivupalkki tai ylärivi) | `gs` siirtää fokuksen listaan, sitten `j/k`, `<cr>` valitsee, `x` sulkee, `p` kiinnittää/irrottaa, `Esc` palaa sivulle |
+| **Välilehtilista** (sivupalkki tai ylärivi) | `gs` siirtää näppäimet listaan (sivun välilehti korostettuna, tilamerkissä `-- TABS --`, piilotettu sivupalkki liukuu esiin), sitten `j/k` (ylärivissä myös `h/l`), `gg/G` päihin, `<cr>`/`<space>` valitsee, `x` tai `dd` sulkee, `p` kiinnittää/irrottaa, `yy` kopioi osoitteen, `Esc` palaa sivulle. Muu näppäin poistuu listasta ja toimii tavalliseen tapaan. Järjestys on piirtojärjestys: sivupalkissa kiinnitysruudut, kiinnitysrivit (taitetun kansion sisältö pois), ryhmät ja muut (`VimKeys.tabOrder`). |
 | **⌘K ja osoitekenttä** | ⌃J/⌃K/⌃N/⌃P → `browser.walk(±1)`, kirjaimet kirjoittuvat normaalisti |
-| **Välilehtivaihdin (⌃Tab)** | `j/k` siirtää `selectedID`:tä (`TabSwitcher.move`) |
-| **Popoverit** (sivustokortti, lataukset) | `j/k` rivit, `<cr>`/`<space>` aktivoi, `Esc` sulkee. Sivustokortti (`SiteCardPanel`) ei koskaan ota näppäimistöä (SiteCard.swift:323), joten näppäimet välitetään sille pääikkunan koukusta, kun kortti on auki. |
-| **Dialogit** (NSAlert, sheetit) | `h/l` tai `j/k` siirtää oletuspainiketta, `<cr>` hyväksyy, `Esc` peruu. Sheetit ohitetaan nykyään (App.swift:1937), joten niille tulee oma pieni haara. |
+| **Välilehtivaihdin (⌃Tab)** | `h/j/k/l` samalla pidettävällä näppäimellä (⌃) kuin nuolet (`TabSwitcher.move`) |
+| **Popoverit** (sivustokortti, latauskelluke) | `j/k` rivit, `<cr>`/`<space>` painaa rivin tai vaihtaa sen kytkimen, `Esc` sulkee. Kortit eivät ota näppäimistöä, joten ne lainaavat listansa `VimKeys.lend`illä pääikkunan koukulle niin kauan kuin ne ovat auki. Sivustokortti on yleensä auki osoitteen muokkauksen aikana, jolloin kirjaimet kuuluvat osoitteelle: silloin `⌃J/⌃K` (`⌃N/⌃P`) kulkevat rivejä ja Return painaa valitun rivin. Zoom-rivillä `h/l` loitontaa ja lähentää, Return palauttaa koon; `l` avaa yhteys- ja lupanäkymän, `h` palaa. Latauskelluke saa samat näppäimet kuin Lataukset-sivu (`O`, `yy`, `dd`). |
+| **Dialogit** (NSAlert, sheetit) | `j/l` sytyttää seuraavan painikkeen ja `k/h` edellisen (lukujärjestyksessä: ylhäältä alas, vasemmalta oikealle), Return painaa sytytetyn, `Esc` peruu kuten ennenkin. Return siirretään painikkeiden `keyEquivalent`illä, joten korostus on järjestelmän oma oletuspainike. Dialogi, jossa kursori on kentässä tai jossa on lista (avaus- ja tallennuspaneelit), pitää näppäimensä (`VimDialog`). |
 
 ## 5. Komennot (v1)
 
@@ -239,7 +239,8 @@ sellaisinaan.
 | `gi` | focusInput | VimPage |
 | `i` | enterInsertMode | INSERT |
 | `?` | showHelp | VimBadge: nykyinen kartoitus ryhmiteltynä |
-| `gs` | *(oma)* focusTabList | välilehtilistan fokus |
+| `gs` | *(oma)* focusTabList | välilehtilistan fokus (`VimKeys.tabCursor`) |
+| `p` (vain listassa) | togglePinTab | kiinnittää tai irrottaa listassa korostetun välilehden |
 
 **Avaaminen**
 
@@ -305,8 +306,9 @@ haku löytää ne. Lisäksi CHANGELOG-rivi kohtaan Unreleased.
 5. **Vim voittaa aina:** Gmailissa `j/k` vierittää eikä liiku viestilistassa,
    ellei käyttäjä paina `i`. Jos tämä alkaa haitata, sivustokohtainen
    poissulku on helppo lisätä myöhemmin.
-6. **Sivustokortti ei ota näppäimistöä.** Näppäinten välitys pääikkunasta
-   on varmistettava käytännössä ennen vaihetta 7.
+6. **Sivustokortti ei ota näppäimistöä.** Ratkaistu lainaamalla kortin lista
+   pääikkunan koukulle (`VimKeys.lend`). Koska osoite on yleensä
+   muokattavana kortin ollessa auki, rivejä kuljetaan silloin ⌃J/⌃K:lla.
 
 ## 9. Vaiheet
 

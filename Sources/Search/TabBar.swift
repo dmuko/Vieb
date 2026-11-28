@@ -512,8 +512,25 @@ struct TabBar: View {
         }
     }
 
-    @ViewBuilder
+    /// A tab as the row draws it, lit while Vim's gs is on it.
     private func rowItem(
+        _ tab: Tab,
+        in tabs: [Tab],
+        splits: [TabSplit],
+        activeID: Tab.ID?,
+        width: CGFloat,
+        room: CGFloat,
+        height: CGFloat,
+        interactive: Bool,
+        pill: Namespace.ID
+    ) -> some View {
+        rowDrawn(tab, in: tabs, splits: splits, activeID: activeID, width: width, room: room,
+                 height: height, interactive: interactive, pill: pill)
+            .vimTab(tab.id, browser, live: interactive)
+    }
+
+    @ViewBuilder
+    private func rowDrawn(
         _ tab: Tab,
         in tabs: [Tab],
         splits: [TabSplit],

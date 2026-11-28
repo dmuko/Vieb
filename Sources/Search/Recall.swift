@@ -332,12 +332,16 @@ struct DownloadsPanel: View {
     /// The tab it is drawn in, for Vim's keys (Vim.swift); none under the
     /// button or in the side panel.
     let tabID: UUID?
+    /// Under the downloads button: its rows have Vim's keys while it is up.
+    let floating: Bool
     /// Its downloads for Vim's keys to walk, when they are on.
     // Held, not watched: each row watches it (vimRow), so a key redraws
     // two rows rather than the whole page.
     @State private var vim = VimList()
 
-    init(browser: Browser, loot: Loot, compact: Bool = false, close: (() -> Void)? = nil, tabID: UUID? = nil) {
+    init(browser: Browser, loot: Loot, compact: Bool = false, close: (() -> Void)? = nil, tabID: UUID? = nil,
+         floating: Bool = false) {
+        self.floating = floating
         self.browser = browser
         self.loot = loot
         self.fetches = browser.fetches
@@ -348,7 +352,15 @@ struct DownloadsPanel: View {
 
     var body: some View {
         Group { if compact { small } else { plate } }
-            .onAppear { if tabID != nil { walkable() } }
+            .onAppear {
+                if tabID != nil {
+                    walkable()
+                    browser.vim.register(vim)
+                } else if floating {
+                    walkable()
+                    browser.vim.lend(vim) { [weak browser] in browser.map(DownloadsFloat.isShown(for:)) ?? false }
+                }
+            }
             .onDisappear { vim.letGo() }
     }
 
@@ -382,7 +394,6 @@ struct DownloadsPanel: View {
             if let keep = keep(id) { loot.forget(keep) } else if let entry = entry(id) { browser.cancelDownload(entry) }
             vim.selected = next
         }
-        browser.vim.register(vim)
     }
 
     private var small: some View {

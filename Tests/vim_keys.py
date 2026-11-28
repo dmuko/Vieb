@@ -11,7 +11,8 @@ change tabs (J the tab below in a column, K the one to the right across the top)
 Escape, a box with the caret keeps every key and Escape lets it go, ? lists
 the keys. f and F hint links, gi types in a field. o and ge raise the
 address field, T ⌘K's, b and B one of bookmarks alone, and ⌃J/⌃K walk its
-list. ⌘ keys are never Vim's.
+list. gs puts the keys in the tab list: j walks it, p pins, x closes,
+Return picks, Escape leaves. ⌘ keys are never Vim's.
 """
 import sys
 import time
@@ -24,7 +25,7 @@ sv.use("vim-keys")
 t = sv.T()
 
 CODES = {"f": 3, "F": 3, "s": 1, "e": 14, "h": 4, "j": 38, "k": 40, "d": 2, "u": 32, "g": 5, "G": 5, "K": 40, "J": 38, "i": 34, "x": 7, "/": 26, "?": 27, "a": 0,
-         "o": 31, "O": 31, "l": 37, "b": 11, "B": 11, "T": 17, "E": 14}
+         "o": 31, "O": 31, "l": 37, "b": 11, "B": 11, "T": 17, "E": 14, "p": 35}
 
 
 def key(ch, mods=None, ignoring=None, settle=0.5):
@@ -100,6 +101,35 @@ try:
     moved = key("K")
     t.ok("across the top again, K goes right", moved["active"].lower().startswith(b.lower()), (moved["active"], b))
     key("J")
+
+    # gs: the tab list has the keys, in the column and across the top.
+    c = sv.page("long"); time.sleep(0.5)
+    for column in (True, False):
+        where = "column" if column else "row"
+        sv.cmd({"do": "ui", "sidebar": column}); time.sleep(0.8)
+        sv.sp("select", id=a); time.sleep(0.5)
+        key("g"); on = key("s")
+        order = [o.lower() for o in on["order"]]
+        here = next((i for i, o in enumerate(order) if o.startswith(a.lower())), None)
+        t.ok(f"{where}: gs lights the tab in front", on["tabCursor"].lower().startswith(a.lower()) and here is not None, (on["tabCursor"], a, order))
+        moved = key("j")
+        t.ok(f"{where}: j lights the next one, the page staying", here is not None and here + 1 < len(order)
+             and moved["tabCursor"].lower() == order[here + 1] and moved["active"].lower().startswith(a.lower()), moved)
+        pinned = key("p")
+        t.ok(f"{where}: p pins the tab lit", pinned["tabCursor"].lower() in [p.lower() for p in pinned["pinned"]], pinned)
+        unpinned = key("p")
+        t.ok(f"{where}: and p again unpins it", unpinned["pinned"] == [] and unpinned["tabCursor"] == pinned["tabCursor"], unpinned)
+        went = sv.cmd({"do": "vimkey", "chars": "\r", "code": 36}); time.sleep(0.5)
+        t.ok(f"{where}: Return picks it and leaves the list", went["active"] == pinned["tabCursor"] and went["tabCursor"] == "", went)
+        key("g"); key("s"); gone = key(ESC)
+        t.ok(f"{where}: Escape leaves the list", gone["taken"] and gone["tabCursor"] == "", gone)
+    sv.sp("select", id=c); time.sleep(0.5)
+    count = len(sv.sp("state")["tabs"])
+    key("g"); key("s"); closed = key("x", settle=0.8)
+    t.ok("x in the list closes the tab lit", len(sv.sp("state")["tabs"]) == count - 1
+         and not any(o.lower().startswith(c.lower()) for o in closed["order"]) and closed["tabCursor"] != "", closed)
+    key(ESC)
+    sv.sp("select", id=a); time.sleep(0.5)
 
     # Find.
     t.ok("/ opens the find bar", key("/", mods=["shift"], ignoring="7")["finding"] is True)

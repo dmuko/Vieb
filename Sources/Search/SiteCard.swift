@@ -358,6 +358,9 @@ struct SiteCard: View {
     /// Whether this Mac trusts the site's certificate. Unknown until it has
     /// been asked, off the main thread: asking can go to the network.
     @State private var certified: Bool?
+    /// Its lines for Vim's keys (Vim.swift), while it is up. Held, not
+    /// watched: each line watches it.
+    @State private var vim = VimList()
 
     init(browser: Browser, tab: Tab, deeper: Bool = false, close: @escaping () -> Void) {
         self.browser = browser
@@ -383,6 +386,49 @@ struct SiteCard: View {
         .transition(.opacity)
         .animation(Motion.quick, value: deeper)
         .onAppear(perform: certify)
+        .onAppear(perform: walkable)
+        .onDisappear { vim.letGo() }
+    }
+
+    /// The card's lines as Vim's keys walk them: j and k (⌃J and ⌃K while
+    /// the address has the caret), Return or Space presses the line or
+    /// flips its switch, h and l zoom on the Zoom line and go in and out
+    /// of a line that opens more.
+    private func walkable() {
+        guard browser.prefs.vimKeys else { return }
+        vim.rows = { lines }
+        vim.activate = { id in
+            guard id == "zoom" else { return false }
+            browser.resetZoom()
+            return true
+        }
+        vim.section = { step in
+            switch (vim.selected, step > 0) {
+            case ("zoom", let bigger): browser.zoom(by: bigger ? 1.1 : 1 / 1.1)
+            case ("safety", true): deeper = true
+            case ("permissions", true): showingPermissions = true
+            case ("back", false), ("certificate", false): deeper = false
+            case ("permissionsBack", false): showingPermissions = false
+            default: break
+            }
+        }
+        browser.vim.lend(vim) { [weak tab] in SiteCardPanel.isShown && SiteCardPanel.shownTab === tab }
+    }
+
+    /// The lines drawn now, by the names they are lit by.
+    private var lines: [String] {
+        if showingPermissions { return ["permissionsBack"] }
+        if deeper, let safety { return (safety.trust != nil ? ["certificate"] : []) + ["back"] }
+        var lines = safety != nil ? ["safety"] : []
+        lines += ["copy", "print", "zoom"]
+        if Self.blockerHost(tab, browser) != nil { lines.append("blocker") }
+        if let url = tab.pageAddress, ["http", "https"].contains(url.scheme?.lowercased() ?? "") { lines.append("permissions") }
+        if soundHost != nil { lines.append("sound") }
+        if groundHost != nil { lines.append("ground") }
+        if browser.canDusk(tab) { lines.append("darken") }
+        if DevMode.host(of: tab.pageAddress) != nil { lines.append("developer") }
+        if prefs.keepsSitesAwake, tab.awakeHost != nil { lines.append("awake") }
+        return lines
     }
 
     /// The host as a person says it, without the www. A page with no host —
@@ -404,20 +450,30 @@ struct SiteCard: View {
             }
             if let safety {
                 Row(safety.title, submenu: true) { deeper = true }
+                    .vimRow("safety", in: vim)
             }
             Row("Copy Address", keys: ShortcutStore.shared.key(for: "tabs.copyAddress")?.display ?? "") { after { browser.copyAddress() } }
+                .vimRow("copy", in: vim)
             Separator()
             Row("Print…", keys: ShortcutStore.shared.key(for: "file.print")?.display ?? "") { after { browser.printPage() } }
+                .vimRow("print", in: vim)
             zoom
+                .vimRow("zoom", in: vim)
             blocker
+                .vimRow("blocker", in: vim)
             if let url = tab.pageAddress, ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
                 Row("Site Permissions", submenu: true) { showingPermissions = true }
+                    .vimRow("permissions", in: vim)
             }
             sound
+                .vimRow("sound", in: vim)
             grounded
+                .vimRow("ground", in: vim)
             darken
+                .vimRow("darken", in: vim)
             if DevMode.host(of: tab.pageAddress) != nil {
                 Developer(tab: tab)
+                    .vimRow("developer", in: vim)
             }
             if prefs.keepsSitesAwake, tab.awakeHost != nil {
                 HStack(spacing: 0) {
@@ -433,6 +489,7 @@ struct SiteCard: View {
                 .padding(.leading, MenuMetrics.text)
                 .padding(.trailing, MenuMetrics.trailing)
                 .frame(height: MenuMetrics.row)
+                .vimRow("awake", in: vim)
                 .help(tab.shy ? "Only in this private tab, until it closes. Uses more memory." : "Prevents sleep and automatic closure, even when memory is low. You can still close the tab.")
             }
         }
@@ -480,6 +537,7 @@ struct SiteCard: View {
                 }
                 Separator()
                 Row("Back") { showingPermissions = false }
+                    .vimRow("permissionsBack", in: vim)
             }
         }
     }
@@ -489,11 +547,16 @@ struct SiteCard: View {
     /// from any site since idea 1248), with one of Settings › General's
     /// Float the video switches on, and not in a private tab.
     @ViewBuilder private var grounded: some View {
-        if !tab.shy, browser.prefs.floatsOnLeave || browser.prefs.floatsAway,
-           let url = tab.pageAddress, ["http", "https"].contains(url.scheme?.lowercased()),
-           Players.knows(url) || tab.playingVideo || tab.noisy, let host = url.host() {
+        if let host = groundHost {
             Ground(host: host)
         }
+    }
+
+    private var groundHost: String? {
+        guard !tab.shy, browser.prefs.floatsOnLeave || browser.prefs.floatsAway,
+              let url = tab.pageAddress, ["http", "https"].contains(url.scheme?.lowercased()),
+              Players.knows(url) || tab.playingVideo || tab.noisy else { return nil }
+        return url.host()
     }
 
     /// Whether Search darkens the site (see Dusk.swift), a switch like the
@@ -527,11 +590,15 @@ struct SiteCard: View {
     /// the end of its line. Not in a private tab, which remembers nothing,
     /// nor with Settings › Videos wait for a click on, which lets no site.
     @ViewBuilder private var sound: some View {
-        if !tab.shy, !Store.settings.bool(forKey: Preferences.waitsKey),
-           let url = tab.pageAddress, ["http", "https"].contains(url.scheme?.lowercased()),
-           let host = url.host() {
+        if let host = soundHost {
             Sound(host: host)
         }
+    }
+
+    private var soundHost: String? {
+        guard !tab.shy, !Store.settings.bool(forKey: Preferences.waitsKey),
+              let url = tab.pageAddress, ["http", "https"].contains(url.scheme?.lowercased()) else { return nil }
+        return url.host()
     }
 
     /// The page's size, remembered for the site (see Tab.rememberZoom), as a
@@ -736,8 +803,10 @@ struct SiteCard: View {
                 Row(certified == false ? "Show Certificate (Not Valid)…" : "Show Certificate…") {
                     after { SiteCard.show(trust) }
                 }
+                .vimRow("certificate", in: vim)
             }
             Row("Back") { deeper = false }
+                .vimRow("back", in: vim)
         }
     }
 
@@ -866,6 +935,7 @@ struct SiteCard: View {
             .padding(.horizontal, MenuMetrics.inset)
             .contentShape(Rectangle())
             .onTapGesture(perform: act)
+            .onVimPress(act)
             .onHover { hovering = $0 }
         }
     }

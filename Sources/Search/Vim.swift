@@ -42,6 +42,11 @@ enum VimCommand: String, CaseIterable {
     /// Search's own, not Vimium's: dd on a row of History, Downloads or
     /// Bookmarks takes it out of the list.
     case removeRow
+    /// Search's own too: gs puts the keys in the tab list (the column or
+    /// the row across the top), j and k walking it.
+    case focusTabList
+    /// Vimium's name, with no key of its own there: p in the tab list.
+    case togglePinTab
 
     /// Vimium's own keys for them, made for a row of tabs across the top:
     /// K goes right, J left.
@@ -59,6 +64,7 @@ enum VimCommand: String, CaseIterable {
         "f": .linkHints, "F": .linkHintsNewTab, "gi": .focusInput,
         "o": .openField, "O": .openFieldNewTab, "b": .openBookmarks, "B": .openBookmarksNewTab,
         "T": .openTabs, "ge": .editAddress, "gE": .editAddressNewTab,
+        "gs": .focusTabList,
     ]
 
     /// Up and down a list of suggestions with the caret still in its field
@@ -135,6 +141,8 @@ enum VimCommand: String, CaseIterable {
         case .editAddress: "Edit the address"
         case .editAddressNewTab: "Edit the address into a new tab"
         case .removeRow: "Remove the row from the list"
+        case .focusTabList: "Go to the tab list"
+        case .togglePinTab: "Pin or unpin the tab"
         }
     }
 
@@ -146,7 +154,8 @@ enum VimCommand: String, CaseIterable {
         switch self {
         case .scrollDown, .scrollUp, .scrollLeft, .scrollRight, .scrollPageDown, .scrollPageUp,
              .scrollToTop, .scrollToBottom, .goBack, .goForward, .reload, .copyCurrentUrl: .page
-        case .nextTab, .previousTab, .firstTab, .lastTab, .removeTab, .restoreTab, .createTab, .duplicateTab: .tabs
+        case .nextTab, .previousTab, .firstTab, .lastTab, .removeTab, .restoreTab, .createTab, .duplicateTab,
+             .focusTabList, .togglePinTab: .tabs
         case .enterFindMode, .performFind, .performBackwardsFind: .find
         case .linkHints, .linkHintsNewTab, .focusInput: .links
         case .openField, .openFieldNewTab, .openBookmarks, .openBookmarksNewTab, .openTabs, .editAddress,
@@ -235,6 +244,26 @@ final class VimKeys: ObservableObject {
     private var expiry: DispatchWorkItem?
     /// Search's own pages with rows to walk, each saying its tab.
     private let lists = NSHashTable<VimList>.weakObjects()
+    /// A small window of Search's over the page while it is up (the site
+    /// card, Downloads by its button): its rows have the keys, before the
+    /// page's. Asked each time whether it is still up, since such a window
+    /// goes without its views being told.
+    private weak var lent: VimList?
+    private var lentShown: () -> Bool = { false }
+    var popover: VimList? {
+        guard let lent, lentShown() else { return nil }
+        return lent
+    }
+
+    func lend(_ list: VimList, while shown: @escaping () -> Bool) {
+        lent = list
+        lentShown = shown
+    }
+    /// gs: the tab list has the keys, this tab lit in it. Its own object,
+    /// so a key redraws the two rows it lit and unlit, not every row.
+    let tabCursor = VimTabCursor()
+    /// The folded column slid out for gs, to go back in after.
+    private var peekedForTabs = false
 
     init(browser: Browser) {
         self.browser = browser
@@ -247,8 +276,10 @@ final class VimKeys: ObservableObject {
         lists.add(list)
     }
 
-    /// The rows of the tab in front, if it is such a page.
+    /// The rows of a card over the page, else of the tab in front if it is
+    /// such a page.
     var list: VimList? {
+        if let popover { return popover }
         guard let id = browser?.activeID, browser?.peekInFront != true else { return nil }
         return lists.allObjects.first { $0.tab == id }
     }
@@ -280,6 +311,18 @@ final class VimKeys: ObservableObject {
         return typed
     }
 
+    /// h j k l in the tab switcher (⌃Tab), pressed with the key it is held
+    /// by: the same as the arrows. By the letter the layout types.
+    static func switcherDirection(_ event: NSEvent) -> TabSwitcher.Direction? {
+        switch event.charactersIgnoringModifiers?.lowercased() {
+        case "h": .left
+        case "l": .right
+        case "j": .down
+        case "k": .up
+        default: nil
+        }
+    }
+
     /// A key of the window's, before Search's own keys and the page's.
     /// True when it was Vim's and goes no further. `typing`: the caret is
     /// in a field, the page's or Search's, and every key but Escape is the
@@ -300,6 +343,21 @@ final class VimKeys: ObservableObject {
             browser.walk(step)
             return true
         }
+        // The site card under the address being edited: the letters are
+        // the address's, so ⌃J and ⌃K walk the card's lines, and Return
+        // presses the one lit, if one is.
+        if typing, let card = popover {
+            if let name, let step = VimCommand.listSteps[name] {
+                card.move(step)
+                return true
+            }
+            let plain = event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
+            if plain, [36, 76].contains(event.keyCode), card.press() { return true }
+            if name == "<esc>", card.selected != nil {
+                card.selected = nil
+                return true
+            }
+        }
 
         if helping {
             helping = false
@@ -312,6 +370,13 @@ final class VimKeys: ObservableObject {
             guard name == "<esc>" else { return false }
             insertTab = nil
             return true
+        }
+        if tabCursor.id != nil {
+            if typing {
+                leaveTabs()
+            } else if sequence.typed.isEmpty, let taken = tabKey(event, name: name, in: browser) {
+                return taken
+            }
         }
         // Return and Space press the picked row; Escape lets go of it.
         if !typing, sequence.typed.isEmpty, let list {
@@ -377,6 +442,10 @@ final class VimKeys: ObservableObject {
     }
 
     private func run(_ command: VimCommand, in browser: Browser, repeating: Bool) {
+        if tabCursor.id != nil {
+            if walkTabs(command, in: browser) { return }
+            leaveTabs()
+        }
         if let list, walk(list, command) { return }
         let step = VimPage.step
         switch command {
@@ -415,8 +484,112 @@ final class VimKeys: ObservableObject {
         case .openTabs: browser.summon()
         case .editAddress: browser.editAddress(newTab: false)
         case .editAddressNewTab: browser.editAddress(newTab: true)
-        case .removeRow: break
+        case .focusTabList: enterTabs(in: browser)
+        case .removeRow, .togglePinTab: break
         }
+    }
+
+    // MARK: the tab list (gs)
+
+    /// The tabs as the list draws them, top to bottom or left to right: in
+    /// the column the pins' squares, then the pins kept as rows (those in
+    /// a folded folder left out, as they are), then groups and the rest.
+    /// A pair counts once, by its first page.
+    static func tabOrder(_ browser: Browser) -> [Tab] {
+        let shown = browser.shownTabs
+        guard browser.prefs.sidebar else { return shown }
+        let here = Set(shown.map(\.id))
+        let listed = browser.pinRowLines().compactMap { line -> Tab? in
+            if case .pin(let tab, _) = line { return tab }
+            return nil
+        }
+        return (browser.squarePins + listed).filter { here.contains($0.id) } + shown.filter { $0.pin == nil }
+    }
+
+    private func enterTabs(in browser: Browser) {
+        let order = VimKeys.tabOrder(browser)
+        let here = browser.activeSplit?.left ?? browser.activeID
+        tabCursor.id = order.first { $0.id == here }?.id ?? order.first?.id
+        guard tabCursor.id != nil else { return }
+        // A folded column comes out for a look, as the pointer at its edge
+        // brings it, and goes back in when the keys leave it.
+        if browser.prefs.sidebar, browser.folded, !browser.peeking {
+            browser.peeking = true
+            peekedForTabs = true
+        }
+    }
+
+    func leaveTabs() {
+        tabCursor.id = nil
+        if peekedForTabs, let browser, browser.peeking { browser.peeking = false }
+        peekedForTabs = false
+    }
+
+    /// Return, Space, p and Escape in the tab list. Nil for a key the
+    /// list leaves to the usual keys (j, gg, x: see walkTabs).
+    private func tabKey(_ event: NSEvent, name: String?, in browser: Browser) -> Bool? {
+        guard let id = tabCursor.id, let tab = browser.tabs.first(where: { $0.id == id }) else {
+            leaveTabs()
+            return nil
+        }
+        let plain = event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
+        if plain, [36, 49, 76].contains(event.keyCode) {
+            leaveTabs()
+            if browser.activeID != tab.id { browser.select(tab) }
+            return true
+        }
+        switch name {
+        case "<esc>":
+            leaveTabs()
+            return true
+        case "p":
+            if tab.pin != nil { browser.unpin(tab) } else { browser.pin(tab) }
+            return true
+        default:
+            return nil
+        }
+    }
+
+    /// A command while the tab list has the keys: j and k walk it, gg and
+    /// G go to its ends, x closes the tab lit, yy copies its address. False
+    /// for any other, which leaves the list and runs as ever.
+    private func walkTabs(_ command: VimCommand, in browser: Browser) -> Bool {
+        let order = VimKeys.tabOrder(browser).map(\.id)
+        guard !order.isEmpty else { return false }
+        let here = tabCursor.id.flatMap(order.firstIndex(of:))
+        func go(_ step: Int) {
+            guard let here else { tabCursor.id = step > 0 ? order.first : order.last; return }
+            tabCursor.id = order[min(max(here + step, 0), order.count - 1)]
+        }
+        switch command {
+        case .scrollDown, .scrollRight: go(1)
+        case .scrollUp, .scrollLeft: go(-1)
+        case .scrollPageDown: go(5)
+        case .scrollPageUp: go(-5)
+        case .scrollToTop: tabCursor.id = order.first
+        case .scrollToBottom: tabCursor.id = order.last
+        case .focusTabList: break
+        case .togglePinTab:
+            guard let id = tabCursor.id, let tab = browser.tabs.first(where: { $0.id == id }) else { return false }
+            if tab.pin != nil { browser.unpin(tab) } else { browser.pin(tab) }
+        case .removeTab, .removeRow:
+            guard let here, let tab = browser.tabs.first(where: { $0.id == order[here] }) else { return false }
+            // The next one down is lit, or the one above at the end.
+            let next = order.indices.contains(here + 1) ? order[here + 1] : here > 0 ? order[here - 1] : nil
+            if tab.pin != nil { browser.close(tab) } else { browser.closeTab(tab) }
+            let left = Set(VimKeys.tabOrder(browser).map(\.id))
+            if left.contains(order[here]) { break }
+            tabCursor.id = next.flatMap { left.contains($0) ? $0 : nil } ?? VimKeys.tabOrder(browser).first?.id
+            if tabCursor.id == nil { leaveTabs() }
+        case .copyCurrentUrl:
+            guard let id = tabCursor.id, let tab = browser.tabs.first(where: { $0.id == id }),
+                  let url = tab.pageAddress else { return false }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(url.absoluteString, forType: .string)
+            browser.announce("Address copied")
+        default: return false
+        }
+        return true
     }
 
     /// The keys that scroll a page walk a list's rows instead, and h and l
@@ -850,6 +1023,13 @@ struct VimLayer: View {
     @ObservedObject var vim: VimKeys
     /// The tab in front, so the badge follows a tab change (i is per tab).
     let activeID: Tab.ID?
+    @ObservedObject private var tabs: VimTabCursor
+
+    init(vim: VimKeys, activeID: Tab.ID?) {
+        self.vim = vim
+        self.activeID = activeID
+        tabs = vim.tabCursor
+    }
 
     var body: some View {
         ZStack {
@@ -879,6 +1059,7 @@ struct VimLayer: View {
         if let hints = vim.hinting { return hints.typed.isEmpty ? "-- HINT --" : "-- HINT -- \(hints.typed.uppercased())" }
         if vim.insertTab != nil, vim.insertTab == activeID { return "-- INSERT --" }
         if !vim.pending.isEmpty { return vim.pending }
+        if tabs.id != nil { return "-- TABS --" }
         return nil
     }
 }
@@ -1165,3 +1346,153 @@ extension View {
     }
 }
 
+
+/// gs: the tab lit in the tab list while the list has the keys.
+@MainActor
+final class VimTabCursor: ObservableObject {
+    @Published var id: Tab.ID?
+}
+
+/// A tab of the list, lit while gs has it on that tab: the same accent ring
+/// as a row of Search's own pages. Watching the cursor itself, so a key
+/// redraws two tabs and not the column.
+private struct VimTabMark: ViewModifier {
+    let id: Tab.ID
+    @ObservedObject var cursor: VimTabCursor
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if cursor.id == id {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color.accentColor.opacity(0.9), lineWidth: 2)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+extension View {
+    /// A tab of the column or the row across the top, lit while gs is on
+    /// it. `live`: a tab drawn for a look at another space is never lit.
+    func vimTab(_ id: Tab.ID, _ browser: Browser, live: Bool = true) -> some View {
+        modifier(VimTabMark(id: id, cursor: live ? browser.vim.tabCursor : VimTabCursor.none))
+    }
+}
+
+extension VimTabCursor {
+    /// For a tab drawn for a look only: nothing is ever lit on it.
+    static let none = VimTabCursor()
+}
+
+// MARK: - dialogs
+
+/// A question of Search's or the Mac's over the window, an alert or a sheet
+/// of buttons: j and l light the next button, k and h the one before, and
+/// Return presses the one lit, as it does the one a dialog comes with.
+/// Escape still cancels. A dialog where the caret is in a field, or one
+/// with a list (an open or save panel), keeps its keys.
+@MainActor
+enum VimDialog {
+    /// Every window's key monitor hears the same key: the first answers it.
+    private static weak var last: NSEvent?
+    private static var lastTaken = false
+    /// Each button's own key as the dialog came with it, while the keys
+    /// have moved Return to another.
+    private static var originals: [ObjectIdentifier: String] = [:]
+    private static weak var dialog: NSWindow?
+
+    static func take(_ event: NSEvent) -> Bool {
+        if let last, last === event { return lastTaken }
+        last = event
+        lastTaken = decide(event)
+        return lastTaken
+    }
+
+    private static func decide(_ event: NSEvent) -> Bool {
+        guard let window = event.window, let content = window.contentView,
+              !(window.firstResponder is NSText),
+              event.modifierFlags.intersection([.command, .control, .option]).isEmpty
+        else { return false }
+        if dialog !== window {
+            dialog = window
+            originals = [:]
+        }
+        let buttons = order(pushButtons(in: content))
+        guard buttons.count >= 2, !holdsList(content) else { return false }
+        for button in buttons where originals[ObjectIdentifier(button)] == nil {
+            originals[ObjectIdentifier(button)] = button.keyEquivalent
+        }
+        let lit = buttons.firstIndex { $0.keyEquivalent == "\r" }
+        if event.keyCode == 53 {
+            // Return moved onto Cancel took Escape with it: the dialog's own
+            // keys back, and Cancel pressed.
+            guard let cancel = buttons.first(where: { originals[ObjectIdentifier($0)] == "\u{1b}" }),
+                  cancel.keyEquivalent != "\u{1b}" else { return false }
+            restore(buttons)
+            cancel.performClick(nil)
+            return true
+        }
+        let step: Int
+        switch event.charactersIgnoringModifiers {
+        case "j", "l": step = 1
+        case "k", "h": step = -1
+        default: return false
+        }
+        let next = VimDialog.step(from: lit, by: step, count: buttons.count)
+        light(buttons[next], among: buttons, in: window)
+        return true
+    }
+
+    /// Where the next lit button is: from none lit, j takes the first and
+    /// k the last; at either end it stays.
+    static func step(from lit: Int?, by step: Int, count: Int) -> Int {
+        guard let lit else { return step > 0 ? 0 : count - 1 }
+        return min(max(lit + step, 0), count - 1)
+    }
+
+    /// The buttons as they are read: top to bottom, then left to right.
+    static func order(_ buttons: [NSButton]) -> [NSButton] {
+        let frames: [CGRect] = buttons.map { $0.convert($0.bounds, to: nil) }
+        return readingOrder(frames).map { buttons[$0] }
+    }
+
+    /// The places of `frames` (a window's, y up) in reading order.
+    static func readingOrder(_ frames: [CGRect]) -> [Int] {
+        frames.indices.sorted { i, j in
+            let a = frames[i], b = frames[j]
+            if abs(a.midY - b.midY) > 4 { return a.midY > b.midY }
+            return a.minX < b.minX
+        }
+    }
+
+    private static func light(_ button: NSButton, among buttons: [NSButton], in window: NSWindow) {
+        for other in buttons {
+            let own = originals[ObjectIdentifier(other)] ?? ""
+            other.keyEquivalent = other === button ? "\r" : own == "\r" ? "" : own
+        }
+        window.defaultButtonCell = button.cell as? NSButtonCell
+    }
+
+    private static func restore(_ buttons: [NSButton]) {
+        for button in buttons {
+            button.keyEquivalent = originals[ObjectIdentifier(button)] ?? button.keyEquivalent
+        }
+    }
+
+    private static func pushButtons(in view: NSView) -> [NSButton] {
+        var found: [NSButton] = []
+        for sub in view.subviews where !sub.isHidden {
+            if let button = sub as? NSButton, button.bezelStyle == .push, button.isEnabled {
+                found.append(button)
+            } else {
+                found += pushButtons(in: sub)
+            }
+        }
+        return found
+    }
+
+    private static func holdsList(_ view: NSView) -> Bool {
+        view is NSTableView || view is NSBrowser || view is NSCollectionView || view is NSTextView
+            || view.subviews.contains(where: holdsList)
+    }
+}

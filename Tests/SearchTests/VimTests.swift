@@ -392,7 +392,8 @@ final class VimTests: XCTestCase {
 
     func testEveryCommandHasADefaultKey() {
         let keys = Set(VimCommand.defaults.values).union(VimCommand.defaults(column: false, rows: true).values)
-        XCTAssertEqual(keys, Set(VimCommand.allCases))
+        // togglePinTab is p in the tab list (gs), with no key outside it.
+        XCTAssertEqual(keys, Set(VimCommand.allCases).subtracting([.togglePinTab]))
     }
 
     func testDdIsAListsOnly() {
@@ -499,6 +500,143 @@ final class VimTests: XCTestCase {
         XCTAssertFalse(browser.vim.take(key("x", code: 7, flags: .command), typing: false))
         XCTAssertFalse(browser.vim.take(key("i", code: 34, flags: .command), typing: false))
         XCTAssertFalse(browser.vim.inserting)
+    }
+
+    // MARK: the tab list, the switcher, cards and dialogs
+
+    private func withTabs(_ count: Int = 4, _ body: (Browser, [Search.Tab]) throws -> Void) rethrows {
+        NSApp.setActivationPolicy(.prohibited)
+        let browser = Browser(record: WindowRecord())
+        let prefs = browser.prefs
+        let saved = (prefs.usesTabGroups, prefs.splitView, prefs.sidebar)
+        defer {
+            for tab in browser.tabs where tab.pin != nil { browser.unpin(tab) }
+            browser.closeAll()
+            prefs.usesTabGroups = saved.0
+            prefs.splitView = saved.1
+            prefs.sidebar = saved.2
+        }
+        prefs.usesTabGroups = false
+        prefs.splitView = false
+        prefs.sidebar = false
+        for number in 1...count {
+            if number > 1 { browser.newTab() }
+            browser.tabs.last?.restore(url: URL(string: "about:blank#\(number)")!, title: "Tab \(number)")
+        }
+        try body(browser, browser.tabs)
+    }
+
+    private func type(_ keys: String, _ browser: Browser) {
+        let codes: [Character: UInt16] = ["g": 5, "s": 1, "j": 38, "k": 40, "x": 7, "p": 35, "G": 5, "y": 16]
+        for letter in keys {
+            let shifted = letter.isUppercase
+            _ = browser.vim.take(key(String(letter), code: codes[letter] ?? 0, flags: shifted ? .shift : [],
+                                     ignoring: String(letter).lowercased()), typing: false)
+        }
+    }
+
+    func testGsLightsTheTabInFrontAndWalksTheList() {
+        withTabs { browser, tabs in
+            browser.select(tabs[1])
+            type("gs", browser)
+            XCTAssertEqual(browser.vim.tabCursor.id, tabs[1].id, "the tab in front, lit")
+            type("j", browser)
+            XCTAssertEqual(browser.vim.tabCursor.id, tabs[2].id)
+            XCTAssertEqual(browser.activeID, tabs[1].id, "walking the list picks nothing")
+            type("G", browser)
+            XCTAssertEqual(browser.vim.tabCursor.id, tabs[3].id)
+            type("j", browser)
+            XCTAssertEqual(browser.vim.tabCursor.id, tabs[3].id, "the end stays the end")
+            type("k", browser)
+            XCTAssertTrue(browser.vim.take(key("\r", code: 36), typing: false))
+            XCTAssertEqual(browser.activeID, tabs[2].id, "Return picks the tab lit")
+            XCTAssertNil(browser.vim.tabCursor.id, "and the keys are the page's again")
+        }
+    }
+
+    func testXInTheTabListClosesTheTabLit() {
+        withTabs { browser, tabs in
+            browser.select(tabs[0])
+            type("gsjx", browser)
+            XCTAssertEqual(browser.tabs.map(\.id), [tabs[0], tabs[2], tabs[3]].map(\.id))
+            XCTAssertEqual(browser.activeID, tabs[0].id, "the tab in front stays")
+            XCTAssertEqual(browser.vim.tabCursor.id, tabs[2].id, "the next one down is lit")
+            XCTAssertTrue(browser.vim.take(key("\u{1b}", code: 53), typing: false))
+            XCTAssertNil(browser.vim.tabCursor.id)
+        }
+    }
+
+    func testPInTheTabListPinsAndUnpins() {
+        withTabs { browser, tabs in
+            browser.select(tabs[0])
+            type("gsjjp", browser)
+            XCTAssertNotNil(tabs[2].pin)
+            XCTAssertEqual(browser.vim.tabCursor.id, tabs[2].id, "the light goes with the tab")
+            XCTAssertEqual(VimKeys.tabOrder(browser).first?.id, tabs[2].id, "pins come first")
+            type("p", browser)
+            XCTAssertNil(tabs[2].pin)
+        }
+    }
+
+    func testAnotherKeyLeavesTheTabList() {
+        withTabs { browser, _ in
+            type("gs", browser)
+            XCTAssertNotNil(browser.vim.tabCursor.id)
+            _ = browser.vim.take(key("?", code: 27, flags: .shift, ignoring: "+"), typing: false)
+            XCTAssertNil(browser.vim.tabCursor.id)
+            XCTAssertTrue(browser.vim.helping, "and the key does what it does")
+            browser.vim.helping = false
+            type("gs", browser)
+            XCTAssertFalse(browser.vim.take(key("a", code: 0), typing: true), "typing lets go of the list")
+            XCTAssertNil(browser.vim.tabCursor.id)
+        }
+    }
+
+    func testHjklMoveTheSwitcherWithItsKeyHeld() {
+        XCTAssertEqual(VimKeys.switcherDirection(key("\u{0a}", code: 38, flags: .control, ignoring: "j")), .down)
+        XCTAssertEqual(VimKeys.switcherDirection(key("\u{0b}", code: 40, flags: .control, ignoring: "k")), .up)
+        XCTAssertEqual(VimKeys.switcherDirection(key("\u{08}", code: 4, flags: .control, ignoring: "h")), .left)
+        XCTAssertEqual(VimKeys.switcherDirection(key("\u{0c}", code: 37, flags: .control, ignoring: "l")), .right)
+        XCTAssertNil(VimKeys.switcherDirection(key("\u{17}", code: 13, flags: .control, ignoring: "w")))
+    }
+
+    func testACardsLinesHaveTheKeysWhileItIsUp() {
+        let browser = browser()
+        defer { browser.closeAll() }
+        let page = VimList()
+        page.tab = browser.activeID
+        page.rows = { ["setting"] }
+        browser.vim.register(page)
+        let card = VimList()
+        card.rows = { ["copy", "zoom"] }
+        var pressed: [String] = []
+        card.activate = { pressed.append($0); return true }
+        var up = true
+        browser.vim.lend(card) { up }
+        _ = browser.vim.take(key("j", code: 38), typing: false)
+        XCTAssertEqual(card.selected, "copy", "the card's, not the page's")
+        XCTAssertNil(page.selected)
+        // The address has the caret: ⌃J walks, Return presses the line.
+        XCTAssertTrue(browser.vim.take(key("\u{0a}", code: 38, flags: .control, ignoring: "j"), typing: true))
+        XCTAssertEqual(card.selected, "zoom")
+        XCTAssertTrue(browser.vim.take(key("\r", code: 36), typing: true))
+        XCTAssertEqual(pressed, ["zoom"])
+        XCTAssertFalse(browser.vim.take(key("j", code: 38), typing: true), "letters are the address's")
+        up = false
+        _ = browser.vim.take(key("j", code: 38), typing: false)
+        XCTAssertEqual(page.selected, "setting", "the card gone, the page's rows again")
+    }
+
+    func testADialogsButtonsAreReadTopDownThenAcross() {
+        // Side by side (Cancel, OK) and stacked (OK over Cancel), y up.
+        XCTAssertEqual(VimDialog.readingOrder([CGRect(x: 200, y: 10, width: 80, height: 24),
+                                               CGRect(x: 100, y: 11, width: 80, height: 24)]), [1, 0])
+        XCTAssertEqual(VimDialog.readingOrder([CGRect(x: 20, y: 10, width: 200, height: 24),
+                                               CGRect(x: 20, y: 40, width: 200, height: 24)]), [1, 0])
+        XCTAssertEqual(VimDialog.step(from: nil, by: 1, count: 3), 0)
+        XCTAssertEqual(VimDialog.step(from: nil, by: -1, count: 3), 2)
+        XCTAssertEqual(VimDialog.step(from: 2, by: 1, count: 3), 2)
+        XCTAssertEqual(VimDialog.step(from: 1, by: -1, count: 3), 0)
     }
 
     func testOffUntilTurnedOn() {

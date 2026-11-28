@@ -3627,7 +3627,11 @@ final class Bench {
                         // Search's own page in front with rows (Settings).
                         "row": browser.vim.list?.selected ?? "", "rows": browser.vim.list?.rows() ?? [],
                         "settingsPage": browser.settingsPage.rawValue,
-                        "caret": (browser.window?.firstResponder as? NSTextView) != nil])
+                        "caret": (browser.window?.firstResponder as? NSTextView) != nil,
+                        // gs: the tab lit in the tab list, the list's order, the pins.
+                        "tabCursor": browser.vim.tabCursor.id?.uuidString ?? "",
+                        "order": VimKeys.tabOrder(browser).map(\.id.uuidString),
+                        "pinned": browser.tabs.filter { $0.pin != nil }.map(\.id.uuidString)])
             }
 
         case "keyeq":
