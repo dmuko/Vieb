@@ -64,6 +64,9 @@ struct SettingsPanel: View {
     // Held, not watched: each row watches it (vimRow), so a key redraws
     // two rows rather than the whole page.
     @State private var vim = VimList()
+    /// The caret in Vim keys' mappings, from the row's Edit (Return there
+    /// with Vim keys).
+    @FocusState private var mapping: Bool
 
     enum Page: String, CaseIterable, Identifiable {
         case general, appearance, themes, tabs, browsing, spaces, passwords, privacy, ai, extensions, keyboard, about
@@ -1249,6 +1252,8 @@ struct SettingsPanel: View {
         case "keys.backspaceBack": Switch(on: $prefs.backspaceGoesBack)
         case "vim.keys": Switch(on: $prefs.vimKeys)
         case "vim.hints": VimHintField(text: $prefs.vimHintCharacters)
+        case "vim.maps": Pill("Edit") { mapping = true }
+        case "vim.help": Pill("Show") { browser.vim.helping = true }
         case "autoscroll": Switch(on: $prefs.autoScroll)
         case "wheel.smooth": Switch(on: $prefs.wheelGlides)
         case "launcher.on": Switch(on: $prefs.launcher)
@@ -1282,6 +1287,8 @@ struct SettingsPanel: View {
             }
         case "search.shift":
             if prefs.shiftEngine == .custom { templateField($prefs.shiftCustom) }
+        case "vim.maps":
+            if prefs.vimKeys { VimMappingsField(text: $prefs.vimMappings, focused: $mapping).under() }
         case "search.keywords":
             keywordEditor
             // What ⌘T opens to, and the way back after an extension took

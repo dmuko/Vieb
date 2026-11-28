@@ -12,7 +12,8 @@ Escape, a box with the caret keeps every key and Escape lets it go, ? lists
 the keys. f and F hint links, gi types in a field. o and ge raise the
 address field, T ⌘K's, b and B one of bookmarks alone, and ⌃J/⌃K walk its
 list. gs puts the keys in the tab list: j walks it, p pins, x closes,
-Return picks, Escape leaves. ⌘ keys are never Vim's.
+Return picks, Escape leaves. map and unmap lines change the keys. ⌘ keys
+are never Vim's.
 """
 import sys
 import time
@@ -25,7 +26,7 @@ sv.use("vim-keys")
 t = sv.T()
 
 CODES = {"f": 3, "F": 3, "s": 1, "e": 14, "h": 4, "j": 38, "k": 40, "d": 2, "u": 32, "g": 5, "G": 5, "K": 40, "J": 38, "i": 34, "x": 7, "/": 26, "?": 27, "a": 0,
-         "o": 31, "O": 31, "l": 37, "b": 11, "B": 11, "T": 17, "E": 14, "p": 35}
+         "o": 31, "O": 31, "l": 37, "b": 11, "B": 11, "T": 17, "E": 14, "p": 35, "w": 13}
 
 
 def key(ch, mods=None, ignoring=None, settle=0.5):
@@ -326,6 +327,17 @@ try:
     went = sv.cmd({"do": "vimkey", "chars": "\r", "code": 36}); time.sleep(1.2)
     t.ok("Return opens it in the tab", went["taken"] and field()["address"] != ""
          and sv.cmd({"do": "vimkey", "chars": "z", "code": 6})["rows"] == [], field()["address"])
+    sv.sp("select", id=a); time.sleep(0.5)
+
+    # Mappings, as Vimium's lines (Settings › Vim keys › Custom key mappings).
+    found = sv.cmd({"do": "settings", "find": "unmap"})
+    t.ok("mappings found by Settings' search", any("vim.maps" in i["keys"] for i in found["found"]), [i["id"] for i in found["found"]])
+    sv.cmd({"do": "settings", "set": "vim.maps", "value": "\" mine\nunmap j\nmap w scrollDown"}); time.sleep(0.5)
+    m = sv.page("long"); sv.sp("select", id=m); time.sleep(0.6)
+    t.ok("j unmapped is the page's", key("j")["taken"] is False)
+    t.ok("w mapped scrolls down", key("w", settle=0.8)["taken"] is True and y(m) > 0, y(m))
+    sv.cmd({"do": "settings", "set": "vim.maps", "value": ""}); time.sleep(0.5)
+    t.ok("cleared, j is Vim's again", key("j")["taken"] is True)
     sv.sp("select", id=a); time.sleep(0.5)
 
     # x closes the tab in front, as ⌘W.
