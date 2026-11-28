@@ -277,6 +277,16 @@ Settings › Keyboard & Mouse, uusi ryhmä **Vim keys**:
   ```
 - **Show all keys** – avaa `?`-ohjeen
 
+Kartoitukset (`VimMappings`, `Preferences.vimMappings`, avain `vim.maps`)
+luetaan kirjoitettaessa: jokainen rivi muuttaa edellisten päälle
+(`unmapAll` tyhjentää kaiken siihen asti), ymmärtämätön rivi näkyy kentän
+alla numeroineen ja muut rivit pätevät silti. Komennon nimi luetaan myös
+väärillä isoilla kirjaimilla. Vimiumin optiot (`count=3`), `<a-…>` ja
+`<m-…>` sekä `<esc>` ovat virheitä. Kartoitukset tulevat listojen ja
+sivupalkin oletusten päälle (`d` → `dd` listoissa). `togglePinTab`
+kiinnittää etualan välilehden, ja välilehtilistassa (`gs`) korostetun.
+Return riville Edit vie kursorin kenttään, Esc palauttaa näppäimet.
+
 Jokaisesta rivistä tehdään `SettingsItem` (SettingsIndex.swift), jotta asetusten
 haku löytää ne. Lisäksi CHANGELOG-rivi kohtaan Unreleased.
 

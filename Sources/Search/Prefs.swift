@@ -968,6 +968,11 @@ final class Preferences: ObservableObject {
         didSet { store.set(vimHintCharacters, forKey: "vim.hints") }
     }
     nonisolated static let vimHintDefault = "sadfjklewcmpgh"
+    /// Vim keys' own mappings over the usual ones, as Vimium's map and
+    /// unmap lines (VimMappings).
+    @Published var vimMappings: String {
+        didSet { store.set(vimMappings, forKey: "vim.maps") }
+    }
     /// Pins as in Arc: a link from a pinned tab to another site opens in a
     /// peek, so the pin stays on its page (see Peek.swift), and ⌘W takes it
     /// back to the page it was pinned at. Half of "Pins keep their site"
@@ -1670,6 +1675,7 @@ final class Preferences: ObservableObject {
         backspaceGoesBack = store.bool(forKey: Preferences.backspaceKey)
         vimKeys = store.bool(forKey: "vim.keys")
         vimHintCharacters = store.string(forKey: "vim.hints") ?? Preferences.vimHintDefault
+        vimMappings = store.string(forKey: "vim.maps") ?? ""
         pinsPeek = keepsSite
         readsTwins = Retired.off("reader.twins", store)
         // Always on, with no switch since 27 Nov 2026 (see Retired).

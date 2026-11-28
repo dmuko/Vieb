@@ -639,6 +639,65 @@ final class VimTests: XCTestCase {
         XCTAssertEqual(VimDialog.step(from: 1, by: -1, count: 3), 0)
     }
 
+    // MARK: mappings
+
+    func testMappingsReadAsVimiumsLines() {
+        let lines = VimMappings("""
+        " Vimium's own
+        # and a comment this way
+
+        map <C-D> scrollPageDown
+        unmap x
+        map w Vomnibar.activate
+        map q scrolldown
+        """)
+        XCTAssertEqual(lines.problems, [])
+        XCTAssertEqual(lines.changes, [.map("<C-D>", .scrollPageDown), .unmap("x"), .map("w", .openField), .map("q", .scrollDown)])
+        let map = lines.applied(to: VimCommand.defaults)
+        XCTAssertEqual(map["<c-d>"], .scrollPageDown, "a name in any case")
+        XCTAssertNil(map["x"])
+        XCTAssertEqual(map["w"], .openField)
+        XCTAssertEqual(map["j"], .scrollDown, "the rest as they were")
+    }
+
+    func testUnmapAllLeavesOnlyWhatComesAfter() {
+        let map = VimMappings("unmapAll\nmap j scrollDown").applied(to: VimCommand.defaults)
+        XCTAssertEqual(map, ["j": .scrollDown])
+    }
+
+    func testWhatIsntUnderstoodIsSaidByLine() {
+        let lines = VimMappings("""
+        map j
+        map j scrollDown count=3
+        map <a-x> reload
+        map z toggleViewSource
+        unmap
+        nmap j k
+        map <c-d> scrollPageDown
+        """)
+        XCTAssertEqual(lines.problems.map(\.line), [1, 2, 3, 4, 5, 6])
+        XCTAssertTrue(lines.problems[3].message.contains("toggleViewSource"))
+        XCTAssertEqual(lines.changes, [.map("<c-d>", .scrollPageDown)], "the line that makes sense still counts")
+    }
+
+    func testTheKeysTakeTheMappings() {
+        let browser = browser()
+        let prefs = browser.prefs
+        let saved = prefs.vimMappings
+        defer {
+            prefs.vimMappings = saved
+            browser.closeAll()
+        }
+        prefs.vimMappings = "unmap j\nmap w createTab\nmap <c-y> showHelp"
+        XCTAssertFalse(browser.vim.take(key("j", code: 38), typing: false), "j unmapped is the page's")
+        XCTAssertEqual(browser.vim.map["w"], .createTab)
+        XCTAssertTrue(browser.vim.take(key("\u{19}", code: 16, flags: .control, ignoring: "y"), typing: false))
+        XCTAssertTrue(browser.vim.helping, "⌃Y as mapped")
+        browser.vim.helping = false
+        prefs.vimMappings = ""
+        XCTAssertTrue(browser.vim.take(key("j", code: 38), typing: false), "and back as it was")
+    }
+
     func testOffUntilTurnedOn() {
         Store.settings.removeObject(forKey: "vim.keys")
         XCTAssertFalse(Preferences().vimKeys)

@@ -165,6 +165,122 @@ enum VimCommand: String, CaseIterable {
     }
 }
 
+/// Settings › Vim keys › Custom key mappings: lines as Vimium's own
+/// options take them, so a Vimium configuration can be pasted as it is.
+///
+///     " a comment (# too)
+///     map <c-d> scrollPageDown
+///     unmap x
+///     unmapAll
+///
+/// A command is named as Vimium names it. A key is a run of the characters
+/// it types, ⌃ and a letter written <c-d>; ⌥ and ⌘ aren't Vim's here.
+struct VimMappings: Equatable {
+    struct Problem: Equatable {
+        /// From 1, as the field shows its lines.
+        let line: Int
+        let message: String
+    }
+
+    /// The lines in order: each maps or unmaps over what came before.
+    enum Change: Equatable {
+        case map(String, VimCommand)
+        case unmap(String)
+        case unmapAll
+    }
+
+    private(set) var changes: [Change] = []
+    private(set) var problems: [Problem] = []
+
+    init(_ text: String) {
+        for (index, raw) in text.components(separatedBy: .newlines).enumerated() {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty || line.hasPrefix("\"") || line.hasPrefix("#") { continue }
+            let words = line.split(whereSeparator: \.isWhitespace).map(String.init)
+            if let problem = read(words) {
+                problems.append(Problem(line: index + 1, message: problem))
+            }
+        }
+    }
+
+    /// Nil when the line was understood (and is in `changes`).
+    private mutating func read(_ words: [String]) -> String? {
+        switch words[0] {
+        case "map":
+            guard words.count >= 3 else { return "map needs a key and a command: map <c-d> scrollPageDown" }
+            guard words.count == 3 else { return "Options after a command (count=…) aren't read here" }
+            if let problem = VimMappings.check(words[1]) { return problem }
+            guard let command = VimMappings.command(words[2]) else { return "No command \(words[2]) here" }
+            changes.append(.map(words[1], command))
+        case "unmap":
+            guard words.count == 2 else { return "unmap needs one key: unmap x" }
+            if let problem = VimMappings.check(words[1]) { return problem }
+            changes.append(.unmap(words[1]))
+        case "unmapAll":
+            guard words.count == 1 else { return "unmapAll takes nothing after it" }
+            changes.append(.unmapAll)
+        default:
+            return "Lines start with map, unmap or unmapAll"
+        }
+        return nil
+    }
+
+    /// The command by Vimium's name; any case, since a name typed from
+    /// memory is easily off by one capital.
+    static func command(_ name: String) -> VimCommand? {
+        VimCommand(rawValue: name) ?? VimCommand.allCases.first { $0.rawValue.lowercased() == name.lowercased() }
+    }
+
+    /// The keys split as typed: a character each, or a <…> name whole.
+    static func keys(_ written: String) -> [String] {
+        var keys: [String] = []
+        var rest = Substring(written)
+        while let first = rest.first {
+            if first == "<", let end = rest.firstIndex(of: ">"), rest.distance(from: rest.startIndex, to: end) > 1 {
+                keys.append(String(rest[...end]))
+                rest = rest[rest.index(after: end)...]
+            } else {
+                keys.append(String(first))
+                rest = rest.dropFirst()
+            }
+        }
+        return keys
+    }
+
+    /// What is wrong with a key as written, if anything. Names are read
+    /// in lower case, as Vimium does: <C-d> is <c-d>.
+    private static func check(_ written: String) -> String? {
+        for key in keys(written) where key.count > 1 {
+            let name = key.lowercased()
+            if name.hasPrefix("<a-") || name.hasPrefix("<m-") { return "\(key): ⌥ and ⌘ aren't Vim's keys here" }
+            if name == "<esc>" { return "Escape stays Escape" }
+            guard name.count == 5, name.hasPrefix("<c-"), let letter = name.dropFirst(3).first,
+                  letter.isASCII, letter.isLetter else {
+                return "\(key) isn't a key here: write ⌃D as <c-d>"
+            }
+        }
+        return nil
+    }
+
+    /// Keys as written, as Vim's sequences read them: <C-D> as <c-d>.
+    static func normal(_ written: String) -> String {
+        keys(written).map { $0.count > 1 ? $0.lowercased() : $0 }.joined()
+    }
+
+    /// `base` with the lines over it.
+    func applied(to base: [String: VimCommand]) -> [String: VimCommand] {
+        var map = base
+        for change in changes {
+            switch change {
+            case .map(let keys, let command): map[VimMappings.normal(keys)] = command
+            case .unmap(let keys): map[VimMappings.normal(keys)] = nil
+            case .unmapAll: map = [:]
+            }
+        }
+        return map
+    }
+}
+
 /// The keys typed so far, and what they come to. Nothing of a window in it,
 /// so the tests feed it keys alone.
 struct VimSequence {
@@ -238,9 +354,15 @@ final class VimKeys: ObservableObject {
     /// a list whose rows can go.
     private var column = false
     private var removable = false
+    /// Settings › Vim keys › Custom key mappings, as `sequence` has them.
+    private var mapped = ""
 
     /// The keys as they are now, for the list of keys.
-    var map: [String: VimCommand] { sequence.map }
+    var map: [String: VimCommand] {
+        guard let browser else { return sequence.map }
+        return VimMappings(browser.prefs.vimMappings)
+            .applied(to: VimCommand.defaults(column: browser.prefs.sidebar, rows: list?.remove != nil))
+    }
     private var expiry: DispatchWorkItem?
     /// Search's own pages with rows to walk, each saying its tab.
     private let lists = NSHashTable<VimList>.weakObjects()
@@ -331,10 +453,12 @@ final class VimKeys: ObservableObject {
         guard let browser else { return false }
         let name = VimKeys.name(of: event)
         let rows = list?.remove != nil
-        if browser.prefs.sidebar != column || rows != removable {
+        let written = browser.prefs.vimMappings
+        if browser.prefs.sidebar != column || rows != removable || written != mapped {
             column = browser.prefs.sidebar
             removable = rows
-            sequence = VimSequence(map: VimCommand.defaults(column: column, rows: rows))
+            mapped = written
+            sequence = VimSequence(map: VimMappings(written).applied(to: VimCommand.defaults(column: column, rows: rows)))
             pending = ""
         }
         // ⌃J and the rest in a list's field: before everything, since the
@@ -485,7 +609,10 @@ final class VimKeys: ObservableObject {
         case .editAddress: browser.editAddress(newTab: false)
         case .editAddressNewTab: browser.editAddress(newTab: true)
         case .focusTabList: enterTabs(in: browser)
-        case .removeRow, .togglePinTab: break
+        case .togglePinTab:
+            guard let tab = browser.active else { break }
+            if tab.pin != nil { browser.unpin(tab) } else { browser.pin(tab) }
+        case .removeRow: break
         }
     }
 
@@ -1128,6 +1255,48 @@ struct VimHintField: View {
             .padding(.vertical, 5)
             .background(Palette.wash, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             .onSubmit { if text.isEmpty { text = Preferences.vimHintDefault } }
+    }
+}
+
+/// Settings › Vim keys › Custom key mappings: the lines, monospaced, and
+/// under them what was not understood, by line. Read as typed: a line
+/// counts as soon as it makes sense.
+struct VimMappingsField: View {
+    @Binding var text: String
+    var focused: FocusState<Bool>.Binding
+
+    var body: some View {
+        let problems = VimMappings(text).problems
+        VStack(alignment: .leading, spacing: 6) {
+            TextEditor(text: $text)
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(Palette.ink)
+                .scrollContentBackground(.hidden)
+                .autocorrectionDisabled()
+                .focused(focused)
+                // Escape lets the lines go, and the keys are Vim's again.
+                .onExitCommand { focused.wrappedValue = false }
+                .padding(6)
+                .frame(height: 96)
+                .background(Palette.wash, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(alignment: .topLeading) {
+                    if text.isEmpty {
+                        Text("\" as Vimium's\nmap <c-d> scrollPageDown\nunmap x")
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(Palette.muted)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .allowsHitTesting(false)
+                    }
+                }
+            ForEach(problems, id: \.line) { problem in
+                Text("Line \(problem.line): \(problem.message)")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Palette.unsafe)
+            }
+        }
+        .padding(.trailing, 16)
+        .padding(.bottom, 12)
     }
 }
 
