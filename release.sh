@@ -137,7 +137,7 @@ DMG="build/Wim.dmg"
   || fail "$APP isn't $V"
 [ "$(lipo -archs "$APP/Contents/MacOS/Wim")" = "arm64" ] || fail "$APP isn't an Apple Silicon build"
 codesign --verify --deep --strict "$APP" || fail "$APP doesn't verify"
-codesign -dv "$APP" 2>&1 | grep -q "Authority=Developer ID Application" || fail "$APP isn't signed with the Developer ID"
+codesign -dvv "$APP" 2>&1 | grep -q "Authority=Developer ID Application" || fail "$APP isn't signed with the Developer ID"
 
 xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait --output-format json > "$WORK/notary.json" \
   || { cat "$WORK/notary.json" >&2; fail "notarising failed"; }
