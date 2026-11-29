@@ -118,6 +118,33 @@ final class VimMapLineTests: XCTestCase {
         }
     }
 
+    func testUnmapOffersOnlyWhatItCanTake() {
+        withBrowser { browser, _ in
+            // A list's own keys (dd) are no line's to map or unmap: not
+            // offered, wherever the command line is typed.
+            XCTAssertNil(VimMapLine.every("", prefs: browser.prefs)["dd"])
+            let line = VimCommandLine.read("unmap d")
+            let rows = VimMapLine.keyRows(line, map: VimMapLine.every("", prefs: browser.prefs).merging(["dd": .removeRow]) { a, _ in a },
+                                          leader: "<space>")
+            XCTAssertTrue(rows.contains { $0.key == "unmap dd" }, "the filter itself doesn't know lists")
+            XCTAssertFalse(VimMapLine.keyRows(line, in: browser).contains { $0.key == "unmap dd" })
+        }
+    }
+
+    func testKeysAreFoundHoweverTheyAreWritten() {
+        let leader = "<space>"
+        XCTAssertTrue(VimMapLine.begins("<c-d>", with: "<C-", leader: leader), "a name half typed, any case")
+        XCTAssertTrue(VimMapLine.begins("<c-d>", with: "<C-D>", leader: leader))
+        XCTAssertTrue(VimMapLine.begins("<space>s", with: "<leader>", leader: leader), "<leader> is the leader")
+        XCTAssertTrue(VimMapLine.begins("<space>s", with: "<lea", leader: leader), "and half typed")
+        XCTAssertTrue(VimMapLine.begins("<space>s", with: "<Leader>s", leader: leader))
+        XCTAssertTrue(VimMapLine.begins(",t", with: "<leader>", leader: ","))
+        XCTAssertFalse(VimMapLine.begins("<c-d>", with: "<c-u", leader: leader))
+        XCTAssertFalse(VimMapLine.begins("gt", with: "<", leader: leader))
+        XCTAssertTrue(VimMapLine.begins("gt", with: "", leader: leader))
+        XCTAssertTrue(VimMapLine.begins("gt", with: "g", leader: leader))
+    }
+
     func testFromTheCommandLine() {
         withBrowser { browser, prefs in
             browser.openCommandLine()

@@ -42,6 +42,9 @@ struct VimMenu: Equatable {
     var title: String
     var rows: [Row] = []
     var typed = ""
+    /// The letters its labels are made of, read from the layout once as it
+    /// opens, so a layout changed while it is up doesn't change them.
+    var letters = VimMenu.letters
     /// Tabs: come from the spaces' menu, which ⌫ goes back to.
     var back = false
     /// Tabs: the space picked still sliding in, its rows not the window's
@@ -50,8 +53,22 @@ struct VimMenu: Equatable {
 
     /// The home row, the strongest fingers first: forefingers, middle
     /// fingers, ring fingers, little fingers, then g and h, a forefinger's
-    /// reach. On a Finnish keyboard ö is where ; is.
-    static let letters = ["j", "f", "k", "d", "l", "s", "ö", "a", "h", "g"]
+    /// reach. The right little finger's is what the layout in use types
+    /// where US keys have ; (ö on a Finnish keyboard, m on AZERTY).
+    static var letters: [String] { letters(littleFinger: KeyLayout.plain(41)) }  // kVK_ANSI_Semicolon
+
+    /// The home row with the right little finger's key as a layout types
+    /// it: ; when it types nothing usable (a dead key, a space, a letter
+    /// the row has already).
+    static func letters(littleFinger typed: String?) -> [String] {
+        let others = ["j", "f", "k", "d", "l", "s", "a", "h", "g"]
+        var key = typed?.lowercased() ?? ""
+        if key.count != 1 || key.contains(where: { $0.isWhitespace || $0.isNewline }) || others.contains(key)
+            || key.unicodeScalars.contains(where: { $0.value < 0x21 || (0xF700...0xF8FF).contains($0.value) }) {
+            key = ";"
+        }
+        return Array(others.prefix(6)) + [key] + Array(others.suffix(3))
+    }
 
     /// Letters for so many rows, in the rows' order: one letter each while
     /// there are enough, else as many of the first rows as can keep one,
@@ -96,7 +113,8 @@ extension VimKeys {
         guard browser.prefs.usesSpaces else { return openTabs(in: browser, fromSpaces: false) }
         let list = browser.everySpace
         let shown = browser.spaceComing ?? browser.spaceID
-        let labels = VimMenu.labels(list.count)
+        let letters = VimMenu.letters
+        let labels = VimMenu.labels(list.count, letters: letters)
         let profiles = Set(list.map(\.profileID)).count > 1
         var rows: [VimMenu.Row] = []
         var last: UUID?
@@ -108,7 +126,7 @@ extension VimKeys {
             rows.append(VimMenu.Row(id: space.id, label: labels[index], title: space.name, symbol: space.symbol,
                                     tint: space.tint, current: space.id == shown, heading: heading, count: count))
         }
-        menu = VimMenu(kind: .spaces, title: "Spaces", rows: rows)
+        menu = VimMenu(kind: .spaces, title: "Spaces", rows: rows, letters: letters)
     }
 
     /// <leader>t, and a space picked: the space's tabs, in the order the
@@ -120,7 +138,7 @@ extension VimKeys {
         if browser.spaceComing != nil {
             tabs.waiting = true
         } else {
-            tabs.rows = tabRows(browser)
+            tabs.rows = tabRows(browser, letters: tabs.letters)
         }
         menu = tabs
         if !tabs.waiting, !typed.isEmpty { resolve(in: browser) }
@@ -131,10 +149,10 @@ extension VimKeys {
         return browser.everySpace.first { $0.id == id }?.name ?? "Tabs"
     }
 
-    private func tabRows(_ browser: Browser) -> [VimMenu.Row] {
+    private func tabRows(_ browser: Browser, letters: [String]) -> [VimMenu.Row] {
         let order = VimKeys.tabOrder(browser)
         let here = browser.activeSplit?.left ?? browser.activeID
-        let labels = VimMenu.labels(order.count)
+        let labels = VimMenu.labels(order.count, letters: letters)
         return order.enumerated().map { index, tab in
             VimMenu.Row(id: tab.id, label: labels[index], title: tab.label, icon: tab.icon, current: tab.id == here)
         }
@@ -177,7 +195,7 @@ extension VimKeys {
         default:
             break
         }
-        guard let letter = name?.lowercased(), VimMenu.letters.contains(letter) else { return true }
+        guard let letter = name?.lowercased(), shown.letters.contains(letter) else { return true }
         shown.typed += letter
         menu = shown
         if !shown.waiting { resolve(in: browser) }
@@ -234,7 +252,7 @@ extension VimKeys {
         guard var shown = menu, shown.kind == .tabs, shown.waiting else { return }
         shown.waiting = false
         shown.title = spaceTitle(browser.spaceID, in: browser)
-        shown.rows = tabRows(browser)
+        shown.rows = tabRows(browser, letters: shown.letters)
         menu = shown
         if !shown.typed.isEmpty { resolve(in: browser) }
     }
@@ -245,8 +263,17 @@ extension VimKeys {
     /// the merged window's, so the tab before can be another profile's.
     private static var history: [String: [VimMenu.Place]] = [:]
 
+    /// By the merged window's id, else this window's own: never by where
+    /// a Browser is in memory, which a new window can be given again.
     private static func historyKey(_ browser: Browser) -> String {
-        browser.mergeID?.uuidString ?? "\(ObjectIdentifier(browser).hashValue)"
+        (browser.mergeID ?? browser.vim.windowID).uuidString
+    }
+
+    /// The window closed for good: its tabs before go with it. A merged
+    /// window's stay while another of its profiles' windows has them.
+    func forgetHistory() {
+        guard let browser, browser.mergeID == nil else { return }
+        VimKeys.history[windowID.uuidString] = nil
     }
 
     /// The tab in front now, noted once its space has landed.
@@ -288,9 +315,13 @@ extension VimKeys {
 
     /// The keys that can follow those typed, and what each runs.
     static func next(after typed: String, in map: [String: VimCommand]) -> [(keys: String, command: VimCommand)] {
-        map.filter { $0.key.count > typed.count && $0.key.hasPrefix(typed) }
-            .map { (String($0.key.dropFirst(typed.count)), $0.value) }
-            .sorted { ($0.keys.count, $0.keys) < ($1.keys.count, $1.keys) }
+        let typed = VimMappings.keys(typed)
+        return map.compactMap { entry -> (keys: String, command: VimCommand)? in
+            let keys = VimMappings.keys(entry.key)
+            guard keys.count > typed.count, keys.starts(with: typed) else { return nil }
+            return (keys.dropFirst(typed.count).joined(), entry.value)
+        }
+        .sorted { ($0.keys.count, $0.keys) < ($1.keys.count, $1.keys) }
     }
 
     /// Keys as the panels and the list of keys show them: Space as ␣.

@@ -83,6 +83,7 @@ final class VimCommandLineTests: XCTestCase {
             XCTAssertEqual(VimCommandLine.lookup("LinkHints.activateMode", in: browser)?.vim, .linkHints)
             XCTAssertEqual(VimCommandLine.lookup("view.sidebar", in: browser)?.menu, "view.sidebar", "a menu command, by its id")
             XCTAssertNil(VimCommandLine.lookup("removeRow", in: browser), "dd's means something only on a row")
+            XCTAssertEqual(VimCommandLine.lookup("r", in: browser)?.name, "reload", "Vim's :r is reload here")
             let reload = VimCommandLine.lookup("reload", in: browser)
             XCTAssertEqual(reload?.title, "Reload the page", "Search's own before the Vim key's of the same name")
         }

@@ -163,6 +163,16 @@ final class VimSetTests: XCTestCase {
         }
     }
 
+    func testAskingAndChangingOnOneLineSaysTheAnswer() {
+        withBrowser { browser, prefs in
+            prefs.glyph = .letters
+            prefs.showsTabShortcuts = false
+            XCTAssertNil(set("glyph? tabs.shortcuts", browser), "the change runs")
+            XCTAssertTrue(prefs.showsTabShortcuts)
+            XCTAssertEqual(browser.announcement, "glyph=letters", "and the answer isn't dropped")
+        }
+    }
+
     func testALineWithAMistakeChangesNothing() {
         withBrowser { browser, prefs in
             prefs.showsTabShortcuts = false
@@ -203,6 +213,15 @@ final class VimSetTests: XCTestCase {
                            "the words before stay")
             XCTAssertTrue(values[0].title.hasSuffix("(now)"))
             XCTAssertEqual(VimSet.values(for: "glyph=i", head: "set ", in: browser).map(\.key), ["set glyph=icons"])
+
+            // no is the start of notifications.ask as well as of a no.
+            let no = VimSet.values(for: "no", head: "set ", in: browser).map(\.key)
+            XCTAssertTrue(no.contains("set notifications.ask"), "\(no)")
+            let notifi = VimSet.values(for: "notifi", head: "set ", in: browser).map(\.key)
+            XCTAssertEqual(notifi.first, "set notifications.ask")
+            // Only a switch can be turned off: no noglyph.
+            XCTAssertFalse(VimSet.values(for: "nogly", head: "set ", in: browser).map(\.key).contains("set noglyph"))
+            XCTAssertTrue(VimSet.named("no").filter(\.negated).allSatisfy { VimSet.settings[$0.item.id]?.kind == .toggle })
 
             let named = VimSet.found("vimium").map(\.id)
             XCTAssertTrue(named.contains("vim.keys"), "the words Find a setting knows")

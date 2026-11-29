@@ -109,6 +109,15 @@ enum KeyLayout {
         return shortcut(keyCode, flags: flags, shift: shift, typed: typed, current: inUse, latin: pairedLatin)
     }
 
+    /// What the key types alone on the layout in use, through the Latin
+    /// layout paired with it when it doesn't type Latin; nil when it types
+    /// nothing or the layout can't be read.
+    static func plain(_ keyCode: UInt16) -> String? {
+        guard let current = inUse else { return nil }
+        let layout = current.isLatin ? current : pairedLatin()
+        return layout?.type(keyCode, modifiers: 0, action: kUCKeyActionDisplay)
+    }
+
     /// The layout in use: the keyboard layout's keys, and whether the
     /// input source in use types Latin — under an input method (Japanese,
     /// Chinese) the keyboard layout is Latin while the source isn't.

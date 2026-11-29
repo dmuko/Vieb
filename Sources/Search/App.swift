@@ -1873,9 +1873,11 @@ struct ContentView: View {
     /// misses a click straight into a frame and never reaches into another
     /// site's, such as an embedded comment box; the web view has an input
     /// context while the caret is in something editable, in any frame.
+    /// The peek in front is the page Vim's keys go to (VimPage.page), so its
+    /// boxes count, not the tab behind it.
     private func caretIn(_ event: NSEvent) -> Bool {
-        event.window?.firstResponder is NSTextView || browser.active?.typing == true
-            || browser.active?.built?.inputContext != nil
+        let tab = browser.peekInFront ? browser.peekTab : browser.active
+        return event.window?.firstResponder is NSTextView || tab?.typing == true || tab?.built?.inputContext != nil
     }
 
     /// Menu items wearing a caret key — ⌘ or ⌥ with an arrow — set aside for

@@ -4540,6 +4540,7 @@ final class Browser: NSObject, ObservableObject {
     /// Its window closed for good, with others open: every page let go.
     func closeAll() {
         retired = true
+        vim.forgetHistory()
         dozing?.invalidate()
         dozing = nil
         pressure?.cancel()

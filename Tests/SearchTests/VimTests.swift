@@ -85,6 +85,30 @@ final class VimTests: XCTestCase {
         XCTAssertEqual(sequence.typed, "")
     }
 
+    func testLessThanIsAKeyNotTheStartOfAName() {
+        // < has its own key on a Finnish keyboard: it is never the start
+        // of <space>s, and <c-d> typed a character at a time isn't ⌃D.
+        var sequence = VimSequence()
+        XCTAssertEqual(sequence.feed("<"), .pass, "nothing begins with <")
+        XCTAssertEqual(sequence.typed, "")
+        for key in ["<", "s", "p", "a", "c", "e", ">"] { _ = sequence.feed(key) }
+        XCTAssertNotEqual(sequence.feed("s"), .run(.spaceMenu))
+        sequence.reset()
+        var mapped = VimSequence(map: ["<c-d>": .scrollPageDown, "<space>s": .spaceMenu, "<<": .firstTab])
+        var ran: [VimSequence.Outcome] = []
+        for key in ["c", "-", "d", ">"] { ran.append(mapped.feed(key)) }
+        XCTAssertFalse(ran.contains(.run(.scrollPageDown)))
+        XCTAssertEqual(mapped.feed("<c-d>"), .run(.scrollPageDown), "⌃D itself")
+        XCTAssertEqual(mapped.feed("<"), .pending, "< waits for <<")
+        XCTAssertEqual(mapped.feed("<"), .run(.firstTab))
+        XCTAssertEqual(mapped.feed("<space>"), .pending)
+        XCTAssertTrue(mapped.begins(with: "<space>"))
+        XCTAssertEqual(mapped.typed, "<space>", "the badge's keys as written")
+        XCTAssertEqual(mapped.feed("s"), .run(.spaceMenu))
+        XCTAssertEqual(VimKeys.next(after: "<", in: VimCommand.defaults).map(\.keys), [], "nothing follows <")
+        XCTAssertEqual(VimKeys.next(after: "<space>", in: ["<space>s": .spaceMenu, "<c-d>": .scrollPageDown]).map(\.keys), ["s"])
+    }
+
     func testUnmappedKeysPass() {
         var sequence = VimSequence()
         XCTAssertEqual(sequence.feed("z"), .pass)
@@ -125,6 +149,16 @@ final class VimTests: XCTestCase {
         XCTAssertEqual(VimKeys.labels(3, alphabet: Preferences.vimHintDefault), ["a", "d", "s"])
         XCTAssertEqual(VimKeys.labels(3, alphabet: "ab"), ["aa", "b", "ab"])
         XCTAssertEqual(VimKeys.labels(0, alphabet: "ab"), [])
+    }
+
+    func testALetterNoHintGoesOnWithIsTurnedAway() {
+        var hints = VimKeys.Hinting(tab: nil, page: nil, newTab: false, alphabet: "asd")
+        XCTAssertTrue(hints.goesOn("x"), "any letter might, until the labels are known")
+        hints.labels = ["a", "sa", "sd"]
+        XCTAssertTrue(hints.goesOn("s"))
+        XCTAssertTrue(hints.goesOn("sd"))
+        XCTAssertFalse(hints.goesOn("d"), "no hint begins with d")
+        XCTAssertFalse(hints.goesOn("ss"))
     }
 
     func testHintLettersAreKeptUsable() {
@@ -825,6 +859,18 @@ final class VimTests: XCTestCase {
         XCTAssertEqual(VimCommand.spaceMenu.group, .tabs)
     }
 
+    func testTheLittleFingersLetterIsTheLayouts() {
+        XCTAssertEqual(VimMenu.letters(littleFinger: "ö"), ["j", "f", "k", "d", "l", "s", "ö", "a", "h", "g"], "Finnish")
+        XCTAssertEqual(VimMenu.letters(littleFinger: ";")[6], ";", "US")
+        XCTAssertEqual(VimMenu.letters(littleFinger: "M")[6], "m", "AZERTY, lower case")
+        XCTAssertEqual(VimMenu.letters(littleFinger: nil)[6], ";", "a layout that can't be read")
+        XCTAssertEqual(VimMenu.letters(littleFinger: "j")[6], ";", "never a letter twice")
+        XCTAssertEqual(VimMenu.letters(littleFinger: " ")[6], ";")
+        XCTAssertEqual(VimMenu.letters(littleFinger: "ab")[6], ";")
+        XCTAssertEqual(VimMenu.letters.count, 10, "whatever this Mac's layout is")
+        XCTAssertEqual(Set(VimMenu.letters).count, 10)
+    }
+
     func testLetMapleaderReadsAsVims() {
         for (line, leader) in [("let mapleader = \",\"", ","), ("let mapleader=','", ","), ("let mapleader = \" \"", "<space>"),
                                ("let mapleader = \"<Space>\"", "<space>"), ("let mapleader = \"\\<Space>\"", "<space>"),
@@ -849,10 +895,11 @@ final class VimTests: XCTestCase {
     }
 
     func testMenuLettersKeepTheRowsOrder() {
+        let finnish = VimMenu.letters(littleFinger: "ö")
         XCTAssertEqual(VimMenu.labels(3), ["j", "f", "k"])
         XCTAssertEqual(VimMenu.labels(10), VimMenu.letters)
-        XCTAssertEqual(VimMenu.labels(11), ["j", "f", "k", "d", "l", "s", "ö", "a", "h", "gj", "gf"])
-        XCTAssertEqual(VimMenu.labels(20).prefix(8), ["j", "f", "k", "d", "l", "s", "ö", "a"])
+        XCTAssertEqual(VimMenu.labels(11, letters: finnish), ["j", "f", "k", "d", "l", "s", "ö", "a", "h", "gj", "gf"])
+        XCTAssertEqual(VimMenu.labels(20, letters: finnish).prefix(8), ["j", "f", "k", "d", "l", "s", "ö", "a"])
         for count in [11, 25, 99, 100, 101, 250] {
             let labels = VimMenu.labels(count)
             XCTAssertEqual(labels.count, count)

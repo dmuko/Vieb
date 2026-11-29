@@ -882,7 +882,10 @@ struct AddressField: NSViewRepresentable {
             ]
             // A draft come back to its blank tab is carried on, not typed
             // over: the caret after it. An address ⌘L raises is selected whole.
-            if browser.caretAtEnd || (browser.active?.isBlank == true && !browser.typed.isEmpty) {
+            // A command line's words, a row clicked into it among them, are
+            // carried on too: selected, the next key would type over them.
+            if browser.caretAtEnd || browser.commanding
+                || (browser.active?.isBlank == true && !browser.typed.isEmpty) {
                 select(from: browser.typed.count, in: field)
             } else {
                 editor.selectAll(nil)
@@ -911,7 +914,11 @@ struct AddressField: NSViewRepresentable {
 
             // A : typed first, with Vim keys on: the field is the command
             // line (VimCommandLine.swift), the : its mark, not a letter of it.
-            if text.hasPrefix(":"), browser.typed.isEmpty, browser.prefs.vimKeys, !browser.commanding,
+            // First into an empty field, or over all of it: the address ⌘L
+            // and o raise is selected whole, and a : typed over it is the
+            // : of a command, not a letter of the address.
+            if text.hasPrefix(":"), browser.typed.isEmpty || (!deleting && text == ":"),
+               browser.prefs.vimKeys, !browser.commanding,
                !browser.summoning, !browser.onlyBookmarks, browser.siteChip == nil {
                 let rest = String(text.dropFirst())
                 field.stringValue = rest
