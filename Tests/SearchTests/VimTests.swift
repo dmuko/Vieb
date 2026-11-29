@@ -527,7 +527,8 @@ final class VimTests: XCTestCase {
     }
 
     private func type(_ keys: String, _ browser: Browser) {
-        let codes: [Character: UInt16] = ["g": 5, "s": 1, "j": 38, "k": 40, "x": 7, "p": 35, "G": 5, "y": 16]
+        let codes: [Character: UInt16] = ["g": 5, "s": 1, "j": 38, "k": 40, "x": 7, "p": 35, "G": 5, "y": 16,
+                                          "h": 4, "l": 37, "n": 45, "t": 17]
         for letter in keys {
             let shifted = letter.isUppercase
             _ = browser.vim.take(key(String(letter), code: codes[letter] ?? 0, flags: shifted ? .shift : [],
@@ -589,6 +590,116 @@ final class VimTests: XCTestCase {
             type("gs", browser)
             XCTAssertFalse(browser.vim.take(key("a", code: 0), typing: true), "typing lets go of the list")
             XCTAssertNil(browser.vim.tabCursor.id)
+        }
+    }
+
+    // MARK: spaces
+
+    func testGnAndGpAreTheSpaces() {
+        for column in [false, true] {
+            let map = VimCommand.defaults(column: column)
+            XCTAssertEqual(map["gn"], .nextSpace)
+            XCTAssertEqual(map["gp"], .previousSpace)
+        }
+        XCTAssertEqual(VimMappings("map <c-l> nextSpace").applied(to: VimCommand.defaults)["<c-l>"], .nextSpace)
+        XCTAssertEqual(VimCommand.nextSpace.group, .tabs)
+    }
+
+    /// The n of gn held down is gn's, never n's (the next match); the t of
+    /// gt held goes on to the next tab, as K held does.
+    func testALongerKeysLastKeyHeldIsItsOwn() {
+        withTabs { browser, tabs in
+            browser.select(tabs[0])
+            type("gt", browser)
+            XCTAssertEqual(browser.activeID, tabs[1].id)
+            _ = browser.vim.take(key("t", code: 17, repeating: true), typing: false)
+            XCTAssertEqual(browser.activeID, tabs[2].id, "held, gt again")
+            XCTAssertEqual(browser.tabs.count, 4, "not t alone, a new tab")
+            type("gn", browser)
+            XCTAssertTrue(browser.vim.take(key("n", code: 45, repeating: true), typing: false))
+            XCTAssertFalse(browser.finding)
+            XCTAssertEqual(browser.activeID, tabs[2].id)
+        }
+    }
+
+    /// Two spaces, A's tabs in front, switched at once (as with Reduce Motion).
+    private func withSpaces(_ body: (Browser, _ a: UUID, _ b: UUID, _ inB: Search.Tab) -> Void) {
+        withTabs(3) { browser, _ in
+            let prefs = browser.prefs
+            let saved = (prefs.usesSpaces, browser.spaces, Motion.testReduceMotion)
+            defer {
+                browser.switchSpace(to: browser.spaces[0].id)
+                prefs.usesSpaces = saved.0
+                browser.spaces = saved.1
+                Motion.testReduceMotion = saved.2
+            }
+            prefs.usesSpaces = true
+            Motion.testReduceMotion = true
+            let a = browser.spaceID, b = UUID()
+            browser.spaces = [Space(id: a, name: "A", colour: 0), Space(id: b, name: "B", colour: 0)]
+            browser.switchSpace(to: b)
+            if browser.tabs.isEmpty { browser.newTab() }
+            let inB = browser.active!
+            inB.restore(url: URL(string: "about:blank#b")!, title: "In B")
+            browser.switchSpace(to: a)
+            body(browser, a, b, inB)
+        }
+    }
+
+    /// The space in: the tab list looks at it a turn after (VimKeys.relight).
+    private func arrive() {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    }
+
+    func testGnAndGpGoFromSpaceToSpaceStoppingAtTheEnds() {
+        withSpaces { browser, a, b, _ in
+            type("gn", browser)
+            XCTAssertEqual(browser.spaceID, b)
+            type("gn", browser)
+            XCTAssertEqual(browser.spaceID, b, "the last stays the last")
+            type("gp", browser)
+            XCTAssertEqual(browser.spaceID, a)
+            browser.prefs.usesSpaces = false
+            XCTAssertTrue(browser.vim.take(key("g", code: 5), typing: false))
+            XCTAssertTrue(browser.vim.take(key("n", code: 45), typing: false), "spaces off, gn still Vim's")
+            XCTAssertFalse(browser.finding, "and not n's")
+        }
+    }
+
+    func testHAndLInTheColumnsTabListAreTheSpaces() {
+        withSpaces { browser, a, b, inB in
+            browser.prefs.sidebar = true
+            type("gs", browser)
+            let lit = browser.vim.tabCursor.id
+            XCTAssertNotNil(lit)
+            type("l", browser)
+            arrive()
+            XCTAssertEqual(browser.spaceID, b)
+            XCTAssertEqual(browser.vim.tabCursor.id, inB.id, "the list keeps the keys, on the new space's tab in front")
+            type("h", browser)
+            arrive()
+            XCTAssertEqual(browser.spaceID, a)
+            XCTAssertEqual(browser.vim.tabCursor.id, browser.activeID)
+            type("gn", browser)
+            arrive()
+            XCTAssertEqual(browser.spaceID, b, "gn too, in the list")
+            XCTAssertNotNil(browser.vim.tabCursor.id)
+            XCTAssertTrue(browser.vim.take(key("\u{1b}", code: 53), typing: false))
+            XCTAssertNil(browser.vim.tabCursor.id)
+        }
+    }
+
+    func testHAndLAcrossTheTopWalkTheRow() {
+        withSpaces { browser, a, _, _ in
+            browser.select(VimKeys.tabOrder(browser)[0])
+            let order = VimKeys.tabOrder(browser).map(\.id)
+            type("gsl", browser)
+            XCTAssertEqual(browser.spaceID, a, "the space stays")
+            XCTAssertEqual(browser.vim.tabCursor.id, order[1], "l is the tab to the right")
+            browser.prefs.sidebar = true
+            browser.prefs.usesSpaces = false
+            type("l", browser)
+            XCTAssertEqual(browser.vim.tabCursor.id, order[2], "spaces off, l walks the column")
         }
     }
 

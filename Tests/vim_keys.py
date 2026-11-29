@@ -12,7 +12,8 @@ Escape, a box with the caret keeps every key and Escape lets it go, ? lists
 the keys. f and F hint links, gi types in a field. o and ge raise the
 address field, T ⌘K's, b and B one of bookmarks alone, and ⌃J/⌃K walk its
 list. gs puts the keys in the tab list: j walks it, p pins, x closes,
-Return picks, Escape leaves. map and unmap lines change the keys. ⌘ keys
+Return picks, Escape leaves. gn and gp change spaces, and so do h and l
+in the column's tab list. map and unmap lines change the keys. ⌘ keys
 are never Vim's.
 """
 import sys
@@ -26,7 +27,7 @@ sv.use("vim-keys")
 t = sv.T()
 
 CODES = {"f": 3, "F": 3, "s": 1, "e": 14, "h": 4, "j": 38, "k": 40, "d": 2, "u": 32, "g": 5, "G": 5, "K": 40, "J": 38, "i": 34, "x": 7, "/": 26, "?": 27, "a": 0,
-         "o": 31, "O": 31, "l": 37, "b": 11, "B": 11, "T": 17, "E": 14, "p": 35, "w": 13}
+         "o": 31, "O": 31, "l": 37, "b": 11, "B": 11, "T": 17, "E": 14, "p": 35, "w": 13, "n": 45}
 
 
 def key(ch, mods=None, ignoring=None, settle=0.5):
@@ -366,6 +367,41 @@ try:
     key("B", settle=1.0); sv.cmd({"do": "suggest", "action": "go"}); time.sleep(1.2)
     t.ok("Return opens the bookmark in a new tab", len(sv.sp("state")["tabs"]) == count + 1 and field()["address"] == tall
          and not front().startswith(a.lower()), (len(sv.sp("state")["tabs"]), count, field()["address"]))
+
+    # Spaces: gn and gp go to the space after and before, stopping at the
+    # ends; in the column's tab list h and l do, the list keeping the keys.
+    sv.setup(spaces=True); sv.launch()
+    a = sv.page("long"); sv.sp("select", id=a); time.sleep(0.5)
+    first = sv.sp("state")["spaceID"]
+    second = sv.sp("space", spaceAction="new", name="Two")["spaceID"]
+    # A page there: a space of a new tab alone has the caret in its field.
+    sv.page("tall"); time.sleep(0.5)
+    sv.sp("space", spaceAction="go", spaceID=first); time.sleep(0.6)
+    sv.cmd({"do": "settings", "set": "vim.keys", "value": True}); time.sleep(0.5)
+    def space(): return sv.sp("state")["spaceID"]
+    key("g"); key("n", settle=0.8)
+    t.ok("gn goes to the next space", space() == second, space())
+    key("g"); key("n", settle=0.8)
+    t.ok("and stops at the last", space() == second, space())
+    key("g"); key("p", settle=0.8)
+    t.ok("gp comes back", space() == first, space())
+    key("g"); key("n"); held = sv.cmd({"do": "vimkey", "chars": "n", "code": CODES["n"], "repeat": True}); time.sleep(0.6)
+    t.ok("n of gn held is not the next match", held["taken"] and not held["finding"] and space() == second, held)
+    key("g"); key("p", settle=0.8)
+    sv.cmd({"do": "ui", "sidebar": True}); time.sleep(0.8)
+    key("g"); key("s")
+    went = key("l", settle=0.9)
+    t.ok("column: l in the tab list goes to the next space", space() == second, space())
+    t.ok("and the list keeps the keys, on its tab in front", went["tabCursor"] != "" and went["tabCursor"] == went["active"], went)
+    back = key("h", settle=0.9)
+    t.ok("h back, lit on that space's tab in front", space() == first and back["tabCursor"] == back["active"], back)
+    t.ok("Escape leaves the list", key(ESC)["tabCursor"] == "")
+    sv.cmd({"do": "ui", "sidebar": False}); time.sleep(0.8)
+    sv.page("blank"); sv.sp("select", id=a); time.sleep(0.5)
+    key("g"); on = key("s")
+    across = key("l", settle=0.8)
+    t.ok("across the top, l walks the row and the space stays", space() == first and across["tabCursor"] != on["tabCursor"], (on, across))
+    key(ESC)
 finally:
     sv.finish()
 t.done()

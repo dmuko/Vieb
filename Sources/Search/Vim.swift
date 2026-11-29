@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import WebKit
 
@@ -47,6 +48,9 @@ enum VimCommand: String, CaseIterable {
     case focusTabList
     /// Vimium's name, with no key of its own there: p in the tab list.
     case togglePinTab
+    /// Search's own, as Vimium has no spaces: gn and gp go to the space
+    /// after and before, as Next and Previous Space do.
+    case nextSpace, previousSpace
 
     /// Vimium's own keys for them, made for a row of tabs across the top:
     /// K goes right, J left.
@@ -65,6 +69,7 @@ enum VimCommand: String, CaseIterable {
         "o": .openField, "O": .openFieldNewTab, "b": .openBookmarks, "B": .openBookmarksNewTab,
         "T": .openTabs, "ge": .editAddress, "gE": .editAddressNewTab,
         "gs": .focusTabList,
+        "gn": .nextSpace, "gp": .previousSpace,
     ]
 
     /// Up and down a list of suggestions with the caret still in its field
@@ -143,6 +148,8 @@ enum VimCommand: String, CaseIterable {
         case .removeRow: "Remove the row from the list"
         case .focusTabList: "Go to the tab list"
         case .togglePinTab: "Pin or unpin the tab"
+        case .nextSpace: "Next space"
+        case .previousSpace: "Previous space"
         }
     }
 
@@ -155,7 +162,7 @@ enum VimCommand: String, CaseIterable {
         case .scrollDown, .scrollUp, .scrollLeft, .scrollRight, .scrollPageDown, .scrollPageUp,
              .scrollToTop, .scrollToBottom, .goBack, .goForward, .reload, .copyCurrentUrl: .page
         case .nextTab, .previousTab, .firstTab, .lastTab, .removeTab, .restoreTab, .createTab, .duplicateTab,
-             .focusTabList, .togglePinTab: .tabs
+             .focusTabList, .togglePinTab, .nextSpace, .previousSpace: .tabs
         case .enterFindMode, .performFind, .performBackwardsFind: .find
         case .linkHints, .linkHintsNewTab, .focusInput: .links
         case .openField, .openFieldNewTab, .openBookmarks, .openBookmarksNewTab, .openTabs, .editAddress,
@@ -386,9 +393,18 @@ final class VimKeys: ObservableObject {
     let tabCursor = VimTabCursor()
     /// The folded column slid out for gs, to go back in after.
     private var peekedForTabs = false
+    /// The key that ended the last longer key (the n of gn) and what it
+    /// ran: held down, its repeats are that command's, not the key's alone.
+    private var held: (code: UInt16, command: VimCommand)?
+    /// A space coming in while the tab list has the keys (relight).
+    private var arrivals: AnyCancellable?
 
     init(browser: Browser) {
         self.browser = browser
+        // Told before the space is in (willSet): looked at once it is.
+        arrivals = browser.$spaceID.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.relight() }
+        }
     }
 
     /// A page of Search's own with rows (Settings), as it appears: in
@@ -451,6 +467,7 @@ final class VimKeys: ObservableObject {
     /// field's (Escape is `leaveField`'s, after Search's own Escapes).
     func take(_ event: NSEvent, typing: Bool) -> Bool {
         guard let browser else { return false }
+        if !event.isARepeat { held = nil }
         let name = VimKeys.name(of: event)
         let rows = list?.remove != nil
         let written = browser.prefs.vimMappings
@@ -522,6 +539,13 @@ final class VimKeys: ObservableObject {
             clear()
             return true
         }
+        // The n of gn held down: gn again if it repeats (gt does), else
+        // nothing, never n alone (the next match).
+        if event.isARepeat, let held, held.code == event.keyCode {
+            if held.command.repeats { run(held.command, in: browser, repeating: true) }
+            return true
+        }
+        let longer = !sequence.typed.isEmpty
         switch sequence.feed(name!) {
         case .pass:
             clear()
@@ -533,6 +557,7 @@ final class VimKeys: ObservableObject {
         case .run(let command):
             clear()
             if event.isARepeat, !command.repeats { return true }
+            if longer, !event.isARepeat { held = (event.keyCode, command) }
             run(command, in: browser, repeating: event.isARepeat)
             return true
         }
@@ -609,6 +634,8 @@ final class VimKeys: ObservableObject {
         case .editAddress: browser.editAddress(newTab: false)
         case .editAddressNewTab: browser.editAddress(newTab: true)
         case .focusTabList: enterTabs(in: browser)
+        case .nextSpace: stepSpace(1, in: browser)
+        case .previousSpace: stepSpace(-1, in: browser)
         case .togglePinTab:
             guard let tab = browser.active else { break }
             if tab.pin != nil { browser.unpin(tab) } else { browser.pin(tab) }
@@ -655,12 +682,15 @@ final class VimKeys: ObservableObject {
     /// Return, Space, p and Escape in the tab list. Nil for a key the
     /// list leaves to the usual keys (j, gg, x: see walkTabs).
     private func tabKey(_ event: NSEvent, name: String?, in browser: Browser) -> Bool? {
+        relight()
         guard let id = tabCursor.id, let tab = browser.tabs.first(where: { $0.id == id }) else {
             leaveTabs()
             return nil
         }
         let plain = event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
         if plain, [36, 49, 76].contains(event.keyCode) {
+            // The tab lit is the space's going: nothing to pick yet.
+            if browser.spaceComing != nil { return true }
             leaveTabs()
             if browser.activeID != tab.id { browser.select(tab) }
             return true
@@ -670,6 +700,7 @@ final class VimKeys: ObservableObject {
             leaveTabs()
             return true
         case "p":
+            if browser.spaceComing != nil { return true }
             if tab.pin != nil { browser.unpin(tab) } else { browser.pin(tab) }
             return true
         default:
@@ -677,10 +708,68 @@ final class VimKeys: ObservableObject {
         }
     }
 
+    /// The keys of the tab list's own (walkTabs), the space's besides.
+    private static let tabListCommands: Set<VimCommand> = [
+        .scrollDown, .scrollUp, .scrollLeft, .scrollRight, .scrollPageDown, .scrollPageUp,
+        .scrollToTop, .scrollToBottom, .focusTabList, .togglePinTab, .removeTab, .removeRow, .copyCurrentUrl,
+    ]
+
+    /// The space a key in the tab list goes to: gn and gp, and h and l
+    /// down a column, where the spaces lie left and right of it as a swipe
+    /// brings them. Across the top h and l walk the row; with spaces off,
+    /// they walk the column as j and k do.
+    private func spaceStep(_ command: VimCommand, in browser: Browser) -> Int? {
+        let across = browser.prefs.sidebar && browser.prefs.usesSpaces
+        switch command {
+        case .nextSpace: return 1
+        case .previousSpace: return -1
+        case .scrollRight where across: return 1
+        case .scrollLeft where across: return -1
+        default: return nil
+        }
+    }
+
+    /// gn and gp, and h and l in the column's tab list: the space beside,
+    /// as Next and Previous Space go (stopping at the ends, sliding in).
+    /// The tab list, if it has the keys, keeps them: lit on the tab in
+    /// front of the space once it has landed (relight), or, a space of
+    /// another profile's in one window, in that profile's window.
+    private func stepSpace(_ step: Int, in browser: Browser) {
+        guard browser.prefs.usesSpaces else { return }
+        let listing = tabCursor.id != nil, peeked = peekedForTabs
+        browser.stepSpace(step)
+        guard listing, let head = OneWindow.head(of: browser), head !== browser else { return }
+        leaveTabs()
+        head.vim.enterTabs(in: head)
+        // Brought out already, as this one was (Browsers.bring): in after.
+        if peeked, head.vim.tabCursor.id != nil { head.vim.peekedForTabs = true }
+    }
+
+    /// The tab list on a space come in (h, l, gn, gp, ⌃2 while it has the
+    /// keys): its tab in front lit, as gs lights it, since the one lit was
+    /// the space's gone. While one slides in, its rows are drawn for a
+    /// look only and its tabs aren't the window's yet: not until it lands.
+    private func relight() {
+        guard let browser, let id = tabCursor.id, browser.spaceComing == nil else { return }
+        let order = VimKeys.tabOrder(browser)
+        guard !order.contains(where: { $0.id == id }) else { return }
+        let here = browser.activeSplit?.left ?? browser.activeID
+        tabCursor.id = order.first { $0.id == here }?.id ?? order.first?.id
+        if tabCursor.id == nil { leaveTabs() }
+    }
+
     /// A command while the tab list has the keys: j and k walk it, gg and
     /// G go to its ends, x closes the tab lit, yy copies its address. False
     /// for any other, which leaves the list and runs as ever.
     private func walkTabs(_ command: VimCommand, in browser: Browser) -> Bool {
+        if let step = spaceStep(command, in: browser) {
+            stepSpace(step, in: browser)
+            return true
+        }
+        guard VimKeys.tabListCommands.contains(command) else { return false }
+        // A space sliding in: the tabs lit are the space's going.
+        if browser.spaceComing != nil { return true }
+        relight()
         let order = VimKeys.tabOrder(browser).map(\.id)
         guard !order.isEmpty else { return false }
         let here = tabCursor.id.flatMap(order.firstIndex(of:))

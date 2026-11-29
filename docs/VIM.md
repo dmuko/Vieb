@@ -203,7 +203,7 @@ mikä näkymä on päällimmäisenä, tässä järjestyksessä: dialogi/sheet �
 |---|---|
 | **Asetukset** | `j/k` rivi, `h/l` osio, `gg/G`, `/` hakukenttä (nykyinen ⌘F), `<cr>`/`<space>` vaihtaa kytkimen tai avaa valinnan, `Esc` poistaa valinnan. Vim-tilassa hakukenttä ei ota näppäimiä avattaessa; Return hakukentässä palauttaa näppäimet ensimmäiseen löydettyyn riviin. Advanced-taitos on oma rivinsä. Usean rivin asetuksessa jokainen rivi on oma rivinsä. |
 | **Historia, lataukset, kirjanmerkit** | `j/k`, `u` viisi riviä ylös, `gg/G`, `/` haku, `<cr>` avaa tässä välilehdessä, `O` avaa uuteen välilehteen, `yy` kopioi osoitteen, `dd` poistaa (kirjanmerkkikansio, jossa on jotain, kysyy ensin), `h/l` sulkee/avaa kansion tai siirtyy kansioon ja sieltä ulos (kirjanmerkit). Listoissa, joista voi poistaa, `d` on `dd`:n alku eikä enää puoli sivua. Latauksissa `<cr>` avaa tiedoston (käynnissä oleva tauotetaan, jatketaan tai yritetään uudelleen), `O` näyttää sen Finderissa, `dd` poistaa listalta (tiedosto jää) tai peruu käynnissä olevan. Vim-tilassa hakukenttä ei ota näppäimiä avattaessa. |
-| **Välilehtilista** (sivupalkki tai ylärivi) | `gs` siirtää näppäimet listaan (sivun välilehti korostettuna, tilamerkissä `-- TABS --`, piilotettu sivupalkki liukuu esiin), sitten `j/k` (ylärivissä myös `h/l`), `gg/G` päihin, `<cr>`/`<space>` valitsee, `x` tai `dd` sulkee, `p` kiinnittää/irrottaa, `yy` kopioi osoitteen, `Esc` palaa sivulle. Muu näppäin poistuu listasta ja toimii tavalliseen tapaan. Järjestys on piirtojärjestys: sivupalkissa kiinnitysruudut, kiinnitysrivit (taitetun kansion sisältö pois), ryhmät ja muut (`VimKeys.tabOrder`). |
+| **Välilehtilista** (sivupalkki tai ylärivi) | `gs` siirtää näppäimet listaan (sivun välilehti korostettuna, tilamerkissä `-- TABS --`, piilotettu sivupalkki liukuu esiin), sitten `j/k` (ylärivissä myös `h/l`), `gg/G` päihin, `<cr>`/`<space>` valitsee, `x` tai `dd` sulkee, `p` kiinnittää/irrottaa, `yy` kopioi osoitteen, `Esc` palaa sivulle. Sivupalkissa `h`/`l` vaihtavat spacen, ja korostus siirtyy uuden spacen etualan välilehteen (kohta 10). Muu näppäin poistuu listasta ja toimii tavalliseen tapaan. Järjestys on piirtojärjestys: sivupalkissa kiinnitysruudut, kiinnitysrivit (taitetun kansion sisältö pois), ryhmät ja muut (`VimKeys.tabOrder`). |
 | **⌘K ja osoitekenttä** | ⌃J/⌃K/⌃N/⌃P → `browser.walk(±1)`, kirjaimet kirjoittuvat normaalisti |
 | **Välilehtivaihdin (⌃Tab)** | `h/j/k/l` samalla pidettävällä näppäimellä (⌃) kuin nuolet (`TabSwitcher.move`) |
 | **Popoverit** (sivustokortti, latauskelluke) | `j/k` rivit, `<cr>`/`<space>` painaa rivin tai vaihtaa sen kytkimen, `Esc` sulkee. Kortit eivät ota näppäimistöä, joten ne lainaavat listansa `VimKeys.lend`illä pääikkunan koukulle niin kauan kuin ne ovat auki. Sivustokortti on yleensä auki osoitteen muokkauksen aikana, jolloin kirjaimet kuuluvat osoitteelle: silloin `⌃J/⌃K` (`⌃N/⌃P`) kulkevat rivejä ja Return painaa valitun rivin. Zoom-rivillä `h/l` loitontaa ja lähentää, Return palauttaa koon; `l` avaa yhteys- ja lupanäkymän, `h` palaa. Latauskelluke saa samat näppäimet kuin Lataukset-sivu (`O`, `yy`, `dd`). |
@@ -241,6 +241,7 @@ sellaisinaan.
 | `?` | showHelp | VimBadge: nykyinen kartoitus ryhmiteltynä |
 | `gs` | *(oma)* focusTabList | välilehtilistan fokus (`VimKeys.tabCursor`) |
 | `p` (vain listassa) | togglePinTab | kiinnittää tai irrottaa listassa korostetun välilehden |
+| `gn` `gp` | *(oma)* nextSpace / previousSpace | `browser.stepSpace(±1)` (kohta 10) |
 
 **Avaaminen**
 
@@ -335,3 +336,105 @@ toimivaksi kytkin pois päältä.
 | 6 | Paneelit | Historia, lataukset, kirjanmerkit |
 | 7 | Välilehdet ja popoverit | `gs`, välilehtilista, ⌃Tab-vaihdin, sivustokortti, latauskelluke, dialogit |
 | 8 | Kartoitukset | `map`/`unmap`-kenttä, Vimium-nimet |
+| 9 | Spacet | `gn`/`gp`, `h`/`l` välilehtilistassa (kohta 10) |
+
+## 10. Spacet (vaihe 9)
+
+Tila: **hyväksytty** · 2026-11-29 · päätökset kohdassa 10.5
+
+Spacesta toiseen pääsee nyt ⌃1–⌃9:llä, pyyhkäisyllä ja Settings ›
+Shortcuts › Next/Previous Space -komennoilla, joilla ei ole oletusnäppäintä.
+Vim-näppäimillä spacea ei voi vaihtaa ollenkaan. Tämä vaihe lisää kaksi
+komentoa ja antaa välilehtilistan `h`/`l`:lle uuden tehtävän.
+
+### 10.1 Komennot
+
+| Näppäin | Komento | Toteutus |
+|---|---|---|
+| `gn` | *(oma)* nextSpace | `browser.stepSpace(1)` |
+| `gp` | *(oma)* previousSpace | `browser.stepSpace(-1)` |
+
+- Vimiumissa spaceja ei ole, joten nimet ovat Searchin omia kuten
+  `focusTabList`. Niitä voi kartoittaa (`map <c-l> nextSpace`).
+- `stepSpace` on sama kuin Next/Previous Space: järjestys on spacevalikon,
+  päissä pysähdytään kuten pyyhkäisyssä, ja kun profiilit ovat samassa
+  ikkunassa, mukana ovat kaikkien profiilien spacet. Vaihto liukuu kuten
+  ⌃1–⌃9:llä (`goToSpace`), ja Reduce Motion vaihtaa heti.
+- Kun spacet ovat pois päältä (`prefs.usesSpaces`), `gn`/`gp` eivät tee
+  mitään. Näppäin kuitenkin syödään, ettei `n` jää sivulle.
+- `g`-alkuisissa oletuksissa (`gg gt gT g0 g$ gi ge gE gs`) eikä Vimiumin
+  oletuksissa ole `gn`:ää eikä `gp`:tä, joten ristiriitoja ei synny.
+- Ohjeessa (`?`) komennot ovat Tabs-ryhmässä: "Next space" ja "Previous space".
+- Pidettyinä komennot eivät toistu, koska jokainen vaihto liukuu.
+
+**Korjaus samalla:** sarjan viimeisen näppäimen toisto ajaa nyt
+näppäimen yksinään. Kun `gn`:n `n` pidetään pohjassa, toistot ajaisivat
+`performFind`in, koska `n` toistuu. Samasta syystä pidetty `gt` ei toistu
+`nextTab`ina. Korjauksessa `VimKeys` muistaa näppäimen, jolla sarja
+valmistui. Saman keyCoden `isARepeat` toistaa sarjan komennon, jos se
+toistuu (`gt`), ja muuten syödään (`gn`).
+
+### 10.2 Välilehtilista (`gs`)
+
+**Sivupalkissa** `h` vie edelliseen spaceen ja `l` seuraavaan. Suunta on
+sama kuin spacejen järjestys ja pyyhkäisy. Nyt `h`/`l` kulkevat listaa
+kuten `k`/`j`, mutta sivupalkissa se on turhaa, koska `j`/`k` tekevät jo saman.
+
+- Näppäimet pysyvät listassa: vaihdon jälkeen korostus on uuden spacen
+  etualan välilehdessä (jaetussa näkymässä parin ensimmäisessä). Toteutus on
+  kokonaan `Vim.swift`issä: `VimKeys` tilaa `browser.$spaceID`:n, ja kun
+  space vaihtuu `tabCursor.id`:n ollessa asetettu, korostus siirtyy
+  `tabOrder`in etualan välilehteen tai ensimmäiseen. Jos tyhjässä spacessa
+  ei ole yhtään riviä, lista suljetaan.
+- Liu'un aikana uuden spacen rivit piirretään vain katseltaviksi
+  (`vimTab(live: false)`), joten korostus näkyy vasta, kun space on
+  laskeutunut. Liu'un aikana (`spaceComing != nil`) `j/k/gg/G/x/p/Return` eivät
+  tee mitään, jotta ne eivät osu lähtevän spacen välilehtiin. `h`/`l` toimivat,
+  ja `stepSpace` laskee jo `spaceComing`ista.
+- Taitettu sivupalkki pysyy esillä (`peekedForTabs`) ja painuu takaisin vasta,
+  kun näppäimet lähtevät listasta.
+- `gn`/`gp` toimivat listassa samoin kuin `h`/`l` eivätkä sulje listaa.
+- Päissä mitään ei tapahdu. Kun spacet ovat pois, `h`/`l` kulkevat listaa
+  kuten ennen.
+- Kun profiilit ovat samassa ikkunassa ja `h`/`l` ylittää profiilin rajan,
+  ikkuna vaihtuu (`Browsers.join`). Tilan omistaa ikkunakohtainen `VimKeys`,
+  joten vanhan ikkunan lista suljetaan ja uuden ikkunan `VimKeys` avaa
+  listansa (`enterTabs`). Tämä on toteutuksen ainoa epävarma kohta. Jos
+  siirto ei toimi siististi, v1:ssä lista suljetaan profiilin rajalla.
+
+**Ylärivissä** `h`/`l` kulkevat edelleen välilehtiä, koska rivi kulkee
+vasemmalta oikealle. Spacen vaihtavat siellä `gn`/`gp`, jotka eivät
+sulje listaa.
+
+Komennot kulkevat `walkTabs`in kautta kuten nyt. `scrollLeft`/`scrollRight`
+tarkoittavat sivupalkissa spacen vaihtoa, joten `unmap h` vie myös listan
+`h`:n, kuten `unmap j` vie jo nyt listan `j`:n.
+
+### 10.3 Muutokset
+
+- `Vim.swift`: `nextSpace`/`previousSpace` (`VimCommand`, oletukset,
+  ohjeteksti, ryhmä), `walkTabs`in sivupalkkihaara, `$spaceID`-tilaus,
+  liu'un aikainen esto ja sarjan toistokorjaus.
+- `docs/VIM.md`: komentotaulukko (kohta 5) ja välilehtilistan rivi (4.5).
+- `CHANGELOG.md`: rivi kohtaan Unreleased.
+- Muihin tiedostoihin ei tarvita muutoksia.
+
+### 10.4 Testit
+
+- **VimTests**: `gn`/`gp` oletuksissa molemmissa asetteluissa ja kartoitettavissa
+  nimellä. Toistokorjaus: `g`,`n` ja sitten `n`:n toisto ei anna
+  `performFind`ia, ja `g`,`t` ja `t`:n toisto antaa `nextTab`in.
+- **vim_keys.py** (kaksi spacea, bench `spaces`/`space`): `gn` vie seuraavaan
+  ja `gp` takaisin. Viimeisessä spacessa `gn` ei tee mitään. Kun spacet ovat
+  pois, `gn` ei vaihda välilehteä eikä hae. Sivupalkissa `gs` ja `l`: space
+  vaihtuu, `tabCursor` on uuden spacen etualan välilehdessä ja lista pysyy
+  auki. `h` palaa, ja Esc sulkee listan. Ylärivissä `gs` ja `l` kulkevat
+  välilehteä eteenpäin kuten ennen. Pidetty `gn` ei aja hakua.
+
+### 10.5 Päätökset
+
+1. **Ylärivin `h`/`l`** jäävät välilehdille. Välilehtilistassa ylärivin
+   spacen vaihtavat `gn`/`gp`.
+2. **`gn`/`gp`** ovat oletusnäppäimet. `g]`/`g[` ja `]s`/`[s` hylättiin,
+   koska `[` ja `]` vaativat suomalaisella näppäimistöllä ⌥:n.
+3. **`g1`–`g9`** (suoraan tiettyyn spaceen) jätetään pois. Siihen riittää ⌃1–⌃9.
