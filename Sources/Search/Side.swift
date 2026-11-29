@@ -46,6 +46,8 @@ struct SideBar: View {
     /// beside the column to follow (see HeldEdges).
     var onDrag: (CGFloat?) -> Void = { _ in }
     @State private var onEdge = false
+    /// Counts the times the edge was let go (see ResizeEdgeCursor.release).
+    @State private var letGo = 0
 
     /// A pin, picked up out of the grid — a separate state from the loose
     /// rows above, since the two gestures never happen at once but move on
@@ -482,7 +484,7 @@ struct SideBar: View {
             .frame(width: 12)
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
-            .resizeEdge { over in onEdge = over }
+            .resizeEdge(release: letGo) { over in onEdge = over }
             .offset(x: onFrame ? 0 : onRight ? -Metrics.cardGap : Metrics.cardGap)
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
@@ -507,6 +509,7 @@ struct SideBar: View {
                         if let live { prefs.sideWidth = live }
                         live = nil
                         grabbed = nil
+                        letGo += 1
                         onDrag(nil)
                     }
             )
@@ -966,7 +969,7 @@ struct SideBar: View {
             FeedItemRow(browser: browser, prefs: prefs, item: item, depth: depth, compact: icons, interactive: false)
         case .pin(.pin(let tab, let depth)):
             if icons {
-                IconTile(browser: browser, prefs: prefs, tab: tab, live: tab.id == row.active,
+                IconTile(browser: browser, prefs: prefs, tab: tab, nav: tab.nav, live: tab.id == row.active,
                          pill: pill, close: {}, interactive: false)
             } else {
                 SideRow(browser: browser, prefs: prefs, tab: tab, live: tab.id == row.active,
@@ -1095,7 +1098,7 @@ struct SideBar: View {
                          live: activeID.map { pair.contains($0) } ?? false,
                          focusedID: activeID, interactive: interactive, pill: pill)
             } else {
-                IconTile(browser: browser, prefs: prefs, tab: tab, live: tab.id == activeID,
+                IconTile(browser: browser, prefs: prefs, tab: tab, nav: tab.nav, live: tab.id == activeID,
                          pill: pill, close: close, interactive: interactive)
             }
         } else if let pair, pages.count >= 2 {
@@ -1701,7 +1704,7 @@ struct SideBar: View {
         let index = row.index, tab = row.tab
         return rowItem(tab, tabs: browser.tabs, splits: browser.splits,
                        activeID: browser.activeID, interactive: true, pill: pill,
-                       close: { browser.closeTab(tab) })
+                       close: { browser.close(tab) })
             // Positions here are among the loose rows; the pinned block
             // sits in front of them in the real list.
             .modifier(Carried(index: index, steps: looseSteps, vertical: true,
@@ -1766,7 +1769,7 @@ struct SideBar: View {
             ForEach(Array(members.enumerated()), id: \.element.id) { index, tab in
                 rowItem(tab, tabs: browser.tabs, splits: browser.splits,
                         activeID: browser.activeID, interactive: true, pill: pill,
-                        close: { browser.closeTab(tab) })
+                        close: { browser.close(tab) })
                     .padding(.leading, icons ? 0 : 14)
                     .padding(.trailing, inset)
                     .modifier(Carried(index: index, steps: memberSteps, vertical: true,
@@ -2194,6 +2197,7 @@ private struct PinSquare: View, Equatable {
     let browser: Browser
     @ObservedObject var prefs: Preferences
     @ObservedObject var tab: Tab
+    @ObservedObject var nav: Navigation
     let live: Bool
     let pill: Namespace.ID
     var width: CGFloat = 34
@@ -2211,6 +2215,7 @@ private struct PinSquare: View, Equatable {
         self.browser = browser
         self.prefs = prefs
         self.tab = tab
+        nav = tab.nav
         self.live = live
         self.pill = pill
         self.width = width
@@ -2255,12 +2260,12 @@ private struct PinSquare: View, Equatable {
                 PinField(browser: browser, tab: tab)
             } else if let number = shortcutNumbers[tab.id] {
                 TabShortcutNumber(number: number)
-            } else if tab.loading {
+            } else if nav.loading {
                 // Its page on the way, as a row's ring says.
                 Ring(size: scale * 11 / 34)
             } else if prefs.glyph == .icons, let icon = tab.icon {
                 Mark(icon: icon, letter: tab.pin ?? "", size: scale * 16 / 34, dim: tab.asleep,
-                     contrast: prefs.highContrastText)
+                     contrast: prefs.highContrastText, backdrop: true)
             } else {
                 Text(tab.pin ?? "")
                     .font(.system(size: scale * 12 / 34, weight: .medium))
@@ -2281,6 +2286,7 @@ private struct PinSquare: View, Equatable {
                     // pin barely showed among the others).
                     RoundedRectangle(cornerRadius: scale * 9 / 34, style: .continuous)
                         .fill(greys.pinLive)
+                        .overlay { LiveContrastEdge(radius: scale * 9 / 34) }
                         .modifier(LiveMatch(id: LivePill.id(browser), in: pill))
                 } else {
                     RoundedRectangle(cornerRadius: scale * 9 / 34, style: .continuous)
@@ -2322,7 +2328,10 @@ private struct PinSquare: View, Equatable {
             browser.select(tab)
         })
         .modifier(OneClick(double: false) {
-            guard !selectedOnPress, !live, TabClick.flags.intersection([.command, .shift, .option]).isEmpty else { return }
+            guard !selectedOnPress, TabClick.flags.intersection([.command, .shift, .option]).isEmpty else { return }
+            // The pin you're on, its video full screen elsewhere: the video
+            // front (FullScreenReturn.swift). Otherwise nothing, as before.
+            guard !live else { FullScreenReturn.front(tab); return }
             browser.clearTabSelection()
             browser.select(tab)
         })
@@ -2361,6 +2370,20 @@ private struct LooseRow: Identifiable {
 /// the settings change (==): watching the whole Browser, every row was drawn
 /// again for anything that changed in the window. The Browser is kept for
 /// what a click on the row does.
+/// What a row's mark under the pointer is: a loose or grouped tab's cross,
+/// a pin's minus that puts it down (#1050: none once it is down), or with
+/// Settings › Spaces & Pins › A pinned row's cross deletes the pin, a
+/// pin's cross that deletes it, put down or not (idea 1453).
+enum RowCross {
+    static func symbol(pinned: Bool, deletes: Bool) -> String {
+        pinned && !deletes ? "minus" : "xmark"
+    }
+
+    static func shows(pinned: Bool, asleep: Bool, deletes: Bool) -> Bool {
+        !pinned || !asleep || deletes
+    }
+}
+
 private struct SideRow: View, Equatable {
     @Environment(\.liquidTabs) private var liquid
     @Environment(\.greys) private var greys
@@ -2368,6 +2391,7 @@ private struct SideRow: View, Equatable {
     let browser: Browser
     @ObservedObject var prefs: Preferences
     @ObservedObject var tab: Tab
+    @ObservedObject var nav: Navigation
     let live: Bool
     let pill: Namespace.ID
     let close: () -> Void
@@ -2382,8 +2406,6 @@ private struct SideRow: View, Equatable {
     private let peek: Tab?
     /// Bumped when what was typed in a tab can't be gone to (see Shake).
     private let refusals: Int
-    /// Its cross is a minus: closing it puts its page away (Browser.putsAway).
-    private let putsAway: Bool
     /// In a group, with groups on: a page put away from it stays a row there.
     private let grouped: Bool
 
@@ -2392,6 +2414,7 @@ private struct SideRow: View, Equatable {
         self.browser = browser
         self.prefs = prefs
         self.tab = tab
+        nav = tab.nav
         self.live = live
         self.pill = pill
         self.close = close
@@ -2404,7 +2427,6 @@ private struct SideRow: View, Equatable {
         pickedAmongOthers = browser.isPickedAmongOthers(tab)
         peek = browser.peekFrom == tab.id ? browser.peekTab : nil
         refusals = browser.refusals
-        putsAway = browser.putsAway(tab)
         // Another space's row in the map says itself: the browser knows
         // only this space's groups.
         self.grouped = prefs.usesTabGroups && (grouped ?? (browser.group(of: tab) != nil))
@@ -2415,7 +2437,7 @@ private struct SideRow: View, Equatable {
         a.browser === b.browser && a.prefs === b.prefs && a.tab === b.tab && a.live == b.live
             && a.pill == b.pill && a.interactive == b.interactive && a.editing == b.editing
             && a.selected == b.selected && a.pickedAmongOthers == b.pickedAmongOthers
-            && a.peek === b.peek && a.refusals == b.refusals && a.putsAway == b.putsAway
+            && a.peek === b.peek && a.refusals == b.refusals
             && a.grouped == b.grouped
     }
 
@@ -2427,10 +2449,10 @@ private struct SideRow: View, Equatable {
     /// The ring or the speaker, which stay for as long as the page loads or
     /// plays (or is muted) and so keep a place of their own at the end of the
     /// row. The cross is only there under the pointer, and takes none.
-    private var status: Bool { !editing && (tab.loading || speaker) }
+    private var status: Bool { !editing && (nav.loading || speaker) }
     /// The speaker, which can be pressed, and so steps in beside the cross
     /// under the pointer rather than hiding beneath it as the ring does.
-    private var speaker: Bool { !tab.loading && (tab.noisy || tab.muted) }
+    private var speaker: Bool { !nav.loading && (tab.noisy || tab.muted) }
     /// A pinned row with a peek opened from it: the peek's icon at its end,
     /// as on a square's corner.
     private var peeking: Bool { !editing && tab.pin != nil && peek != nil }
@@ -2439,7 +2461,11 @@ private struct SideRow: View, Equatable {
     private var rest: AtRest? { live && !editing ? AtRest.said(tab.restAddress, always: prefs.showsAddress) : nil }
     private var atRest: Bool { rest != nil }
     /// A pin already put down has nothing left to put down: no minus (#1050).
-    private var closable: Bool { tab.pin == nil || !tab.asleep }
+    /// Its cross, which deletes it (idea 1453), still has something to do.
+    private var closable: Bool { RowCross.shows(pinned: tab.pin != nil, asleep: tab.asleep, deletes: prefs.pinCrossDeletes) }
+    /// A pinned row whose cross deletes the pin (Settings › Spaces & Pins ›
+    /// A pinned row's cross deletes the pin).
+    private var deletes: Bool { tab.pin != nil && prefs.pinCrossDeletes }
     /// A grouped tab holding no page — put away with its minus (Browser.putAway),
     /// put to sleep, or not opened since launch: the row stays, dimmed as a
     /// pin put down is, so the minus is seen to have done something. Lit
@@ -2527,7 +2553,7 @@ private struct SideRow: View, Equatable {
 
             if status {
                 ZStack {
-                    if tab.loading {
+                    if nav.loading {
                         Ring().transition(.opacity)
                     } else {
                         Speaker(tab: tab).transition(.opacity)
@@ -2562,9 +2588,10 @@ private struct SideRow: View, Equatable {
                 ZStack {
                     if hovering && closable {
                         // A pinned row is put down, not closed (see
-                        // Browser.close), and says so, as Arc's does; so is
-                        // a grouped tab's page while it is open (closeTab).
-                        Image(systemName: tab.pin != nil || (putsAway && !tab.asleep) ? "minus" : "xmark")
+                        // Browser.close), and says so, as Arc's does. A
+                        // grouped tab's cross closes it, as a loose tab's
+                        // does (idea 1412).
+                        Image(systemName: RowCross.symbol(pinned: tab.pin != nil, deletes: prefs.pinCrossDeletes))
                             .font(.system(size: 8, weight: .semibold))
                             .foregroundStyle(Palette.muted)
                             .frame(width: 15, height: 15)
@@ -2577,12 +2604,15 @@ private struct SideRow: View, Equatable {
                     Color.clear
                         .frame(width: 30, height: prefs.sideRow)
                         .contentShape(Rectangle())
-                        .onTapGesture { if hovering && closable { close() } }
+                        .onTapGesture {
+                            guard hovering && closable else { return }
+                            if deletes { browser.deletePin(tab) } else { close() }
+                        }
                 }
                 .padding(.trailing, 7)
             }
         }
-        .animation(Motion.quick, value: tab.loading)
+        .animation(Motion.quick, value: nav.loading)
         .animation(Motion.quick, value: speaker)
         .animation(Motion.quick, value: tab.blockedPopups.isEmpty)
         .animation(Motion.quick, value: tab.translation == nil)
@@ -2652,6 +2682,8 @@ private struct SideRow: View, Equatable {
                         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { SideBar.liveRows[tab.id] = $0 }
                         .onDisappear { SideBar.liveRows[tab.id] = nil }
                 }
+                // Increase contrast on: an edge of ink (the glass is its own).
+                if !liquid { LiveContrastEdge(radius: 9) }
             }
             .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             .modifier(LiveMatch(id: LivePill.id(browser), in: pill, tab: tab.id))

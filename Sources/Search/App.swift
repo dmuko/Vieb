@@ -1298,6 +1298,9 @@ struct ContentView: View {
             .onChange(of: browser.prefs.columnWidth) { _, _ in
                 DispatchQueue.main.async { Lights.refresh(window); measureLights() }
             }
+            // The stacked lights' band is a gap taller while the folded
+            // column is a card, once as it starts and once as it docks.
+            .onChange(of: browser.columnFloats) { _, _ in Lights.refresh(window) }
             // On the right, the lights sit in the column's corner, which
             // moves with its edge.
             .onChange(of: edges.side) { _, _ in
@@ -1310,6 +1313,7 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
                 browser.tabSwitcher.cancel()
                 if browser.commandHeld { browser.commandHeld = false }
+                if browser.spaceKeysHeld { browser.spaceKeysHeld = false }
                 measureLights()
                 // Not in full screen, a split's half included: there macOS
                 // brings its own buttons down with the title bar, and ours,
@@ -1329,6 +1333,7 @@ struct ContentView: View {
                 if let window, (note.object as? NSWindow) === window {
                     browser.tabSwitcher.cancel()
                     if browser.commandHeld { browser.commandHeld = false }
+                    if browser.spaceKeysHeld { browser.spaceKeysHeld = false }
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { note in
@@ -1542,7 +1547,7 @@ struct ContentView: View {
         }
         view.spots = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
             .compactMap { window.standardWindowButton($0) }
-            .map { $0.convert($0.bounds, to: titlebar) }
+            .map { $0.convert($0.bounds, to: view) }
         view.isHidden = NSApp.isActive || window.styleMask.contains(.fullScreen)
     }
 
@@ -1612,7 +1617,9 @@ struct ContentView: View {
             browser.prefs.sidebar && browser.prefs.sidePosition == .right
                 ? window.frame.width - (edges.side ?? browser.prefs.columnWidth) + Lights.centre.x
                 : Lights.centre.x
-        }, vertical: { _ in browser.prefs.iconColumn }) { measureLights() }
+        }, vertical: { _ in browser.prefs.iconColumn }, drop: { _ in
+            browser.columnFloats ? Metrics.cardGap : 0
+        }) { measureLights() }
         DispatchQueue.main.async { measureLights() }
 
         // The traffic lights are drawn — measured, they paint themselves — but
@@ -1688,6 +1695,11 @@ struct ContentView: View {
                 let held = browser.prefs.showsTabShortcuts && KeyCombo.holdsTabNumbers(event.modifierFlags)
                     && !(KeyCombo.spacesOnCommand && browser.tabSwitcher.active)
                 if browser.commandHeld != held { browser.commandHeld = held }
+                // The spaces' key, for their buttons' numbers (idea 1451):
+                // not while ⌃Tab's cards are up.
+                let spacesHeld = browser.prefs.showsTabShortcuts && browser.prefs.usesSpaces
+                    && KeyCombo.holdsSpaceNumbers(event.modifierFlags) && !browser.tabSwitcher.active
+                if browser.spaceKeysHeld != spacesHeld { browser.spaceKeysHeld = spacesHeld }
                 // ⌃ let go of switches to the tab the switcher is on — or
                 // whichever its key is held with (Settings › Shortcuts).
                 if browser.tabSwitcher.active, !ShortcutStore.shared.recentHeld(event.modifierFlags) {

@@ -1836,6 +1836,12 @@ final class Bench {
             guard Store.testing else { answer(["error": "foldframes is for test runs"]); return }
             FoldFrames.run(browser, request, answer)
 
+        case "scrollframes":
+            // A page flung up and down, frame by frame, in the staged window
+            // or a bare WKWebView beside it (ScrollFrames.swift).
+            guard Store.testing else { answer(["error": "scrollframes is for test runs"]); return }
+            ScrollFrames.run(browser, request, answer)
+
         case "foldtime":
             // ⌘S, timed: each pass of the main run loop for the next 0.7 s,
             // from waking to going back to sleep, with when it started after
@@ -2584,7 +2590,7 @@ final class Bench {
                         out["viewWasBuilt"] = tab.built != nil
                         let start = CACurrentMediaTime()
                         var loading: Double?
-                        let watch = tab.$loading.first(where: { $0 }).sink { _ in loading = (CACurrentMediaTime() - start) * 1000 }
+                        let watch = tab.nav.$loading.first(where: { $0 }).sink { _ in loading = (CACurrentMediaTime() - start) * 1000 }
                         // When Return went, on the clock a page's
                         // performance.timeOrigin is on (Tests/mem_at_rest.py).
                         out["submittedAt"] = Date().timeIntervalSince1970 * 1000
@@ -2812,7 +2818,7 @@ final class Bench {
             let built = tab.built != nil
             var loading: Double?
             let start = CACurrentMediaTime()
-            let watch = tab.$loading.first(where: { $0 }).sink { _ in loading = (CACurrentMediaTime() - start) * 1000 }
+            let watch = tab.nav.$loading.first(where: { $0 }).sink { _ in loading = (CACurrentMediaTime() - start) * 1000 }
             browser.pickBookmark(url)
             let returned = (CACurrentMediaTime() - start) * 1000
             Bench.whenResting(since: start) { rested in
@@ -3364,7 +3370,7 @@ final class Bench {
                     "engine": icloud.engine != nil, "joined": icloud.joined, "folderSync": Sync.shared.on,
                     "stored": Store.settings.object(forKey: ICloudSync.onKey) != nil,
                     "file": FileManager.default.fileExists(atPath: Store.file("icloud.json").path),
-                    "summary": icloud.summary(folderSyncOn: Sync.shared.on, otherwise: "off"),
+                    "summary": icloud.summary(otherwise: "off"),
                     "new": SyncDefault.isNew(Store.settings), "welcoming": browser.welcoming,
                     "starts": { let now = SyncDefault.startsNow(); return ["sync": now.sync, "handoff": now.handoff] }(),
                     "handoff": browser.prefs.handoff,
@@ -6446,6 +6452,8 @@ final class Bench {
             if let on = request["sharedpins"] as? Bool { browser.prefs.sharesPins = on }
             if let on = request["hides"] as? Bool { browser.prefs.sideHides = on }
             if let on = request["cards"] as? Bool { browser.prefs.cards = on }
+            if let on = request["glass"] as? Bool, Store.testing { browser.prefs.glass = on }
+            if let on = request["shield"] as? Bool, Store.testing { browser.prefs.shielded = on }
             if let on = request["address"] as? Bool { browser.prefs.showsAddress = on }
             // Settings › Videos wait for a click, moved as its switch moves it.
             if let on = request["waits"] as? Bool, Store.testing { browser.prefs.waitsForPlay = on }
@@ -6507,6 +6515,13 @@ final class Bench {
             // of the profile has let go of it.
             if request["clearcache"] as? Bool == true {
                 browser.clearCache { answer(["ok": true]) }
+                return
+            }
+            // History › Clear…'s other two lines, Cookies and sign-ins
+            // answered once every store of the profile is emptied.
+            if request["clearhistory"] as? Bool == true { browser.clearHistory() }
+            if request["clearsites"] as? Bool == true {
+                browser.clearSites { answer(["ok": true]) }
                 return
             }
             answer(["ok": true])

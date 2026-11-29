@@ -280,6 +280,14 @@ final class Reading: ObservableObject {
     @Published var value: Double = 0
 }
 
+/// Kept off `Tab`, so a load redraws only the views that show it.
+@MainActor
+final class Navigation: ObservableObject {
+    @Published fileprivate(set) var loading = false
+    @Published fileprivate(set) var canGoBack = false
+    @Published fileprivate(set) var canGoForward = false
+}
+
 /// A tab's sideways swipe, for its disc alone (see `Tab.pulling`).
 final class Pulling: ObservableObject {
     @Published var pull: Pull?
@@ -467,9 +475,20 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         address = url
         failure = nil
     }
-    @Published private(set) var loading = false
-    @Published private(set) var canGoBack = false
-    @Published private(set) var canGoForward = false
+    /// Views read these from `nav`: read through the tab, a view isn't redrawn when they change.
+    let nav = Navigation()
+    private(set) var loading: Bool {
+        get { nav.loading }
+        set { if nav.loading != newValue { nav.loading = newValue } }
+    }
+    private(set) var canGoBack: Bool {
+        get { nav.canGoBack }
+        set { if nav.canGoBack != newValue { nav.canGoBack = newValue } }
+    }
+    private(set) var canGoForward: Bool {
+        get { nav.canGoForward }
+        set { if nav.canGoForward != newValue { nav.canGoForward = newValue } }
+    }
     /// Set when the page never arrived — no host, no network, a refused
     /// connection, a process that kept dying. Shown in place of the page
     /// rather than in a dialog.
@@ -1410,10 +1429,14 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         if let dusk = Dusk.shared.script(for: Dusk.host(of: url ?? pageAddress)) {
             add(dusk, .atDocumentStart, mainFrameOnly: false, in: Web.world)
         }
+        // A picture opened on its own sits on grey, not white (ImageBackdrop.swift).
+        add(ImageBackdrop.script, .atDocumentStart, mainFrameOnly: true, in: Web.world)
         // YouTube's ads, while Shield is on for the site this tab is on
         // (see YouTubeAds.swift). Every frame; each script does nothing in a
         // frame that isn't YouTube's.
         scripts += YouTubeAds.scripts(for: Dusk.host(of: url ?? pageAddress))
+        // The few sites whose ad-blocker test Shield answers (AdWalls.swift).
+        scripts += AdWalls.scripts(for: Dusk.host(of: url ?? pageAddress))
         if !css.isEmpty {
             add(Veiling.style(css), .atDocumentStart, mainFrameOnly: true, in: Web.world)
         }
@@ -3510,6 +3533,8 @@ final class PageView: WKWebView {
     /// taking it back is a shorter move than making it (#1389).
     private var peak: CGFloat = 0
     private var armedNow = false
+    /// The page was told to listen to the wheel for this gesture (armSwipe).
+    private var listening = false
     private var showing = false
     private var going = false
     /// This gesture went back or forward. The glide that follows the fingers
@@ -3680,6 +3705,7 @@ final class PageView: WKWebView {
             afterScroll = scrolledDown.map { Date().timeIntervalSince($0) < PageView.scrollingOn } ?? false
             peak = 0
             armedNow = false
+            listening = false
             showing = false
             holding?.cancel()
             holding = nil
@@ -3696,6 +3722,16 @@ final class PageView: WKWebView {
         case .changed:
             guard !spent else { return }
             if axis == nil {
+                // The page listens from the first move that leans sideways,
+                // before the gesture has said which way it means to go, so a
+                // box or a grid that takes the start of a sideways gesture is
+                // heard taking it (#1219); never for one that starts up or
+                // down, the scrolling it would cost (armSwipe).
+                if !listening, abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY),
+                   canGoBack || canGoForward || leave != nil {
+                    listening = true
+                    armSwipe(keep: 2)
+                }
                 // A few points in, the gesture has shown which way it means
                 // to go. Only a clearly sideways one is read further.
                 gatheredX += abs(event.scrollingDeltaX)
@@ -3717,6 +3753,7 @@ final class PageView: WKWebView {
                     return
                 }
                 asked = Date()
+                if !listening { listening = true; armSwipe(keep: 2) }
                 tell()
                 return
             }
@@ -3724,8 +3761,10 @@ final class PageView: WKWebView {
             if stops != nil { climb(event) }
             tell()
         case .ended:
+            listening = false
             release()
         case .cancelled:
+            listening = false
             spent = true
             settle(nil)
         default:
@@ -3900,6 +3939,35 @@ final class PageView: WKWebView {
         }
     }
 
+    /// The page's every frame told to listen to the wheel for `keep`
+    /// seconds, or to stop now (Swipe.watch): only a gesture that may be a
+    /// swipe needs the page's word, and a page listening to the wheel all
+    /// the time costs every scroll.
+    private func armSwipe(keep: Double) {
+        let arm = "window.__officeSwipeArm && window.__officeSwipeArm(\(Int(keep * 1000))); true"
+        // The main frame at once; the others once WebKit has said which
+        // they are.
+        evaluateJavaScript(arm, in: nil, in: Web.world) { _ in }
+        let pick = NSSelectorFromString("_frames:")
+        guard responds(to: pick) else { return }
+        typealias Frames = @convention(c) (AnyObject, Selector, @escaping @convention(block) (AnyObject?) -> Void) -> Void
+        let frames = unsafeBitCast(method(for: pick), to: Frames.self)
+        frames(self, pick) { [weak self] root in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                var nodes: [AnyObject] = root.map { [$0] } ?? []
+                var seen = 0
+                while let node = nodes.popLast(), seen < 200 {
+                    seen += 1
+                    if let info = node.value(forKey: "info") as? WKFrameInfo, !info.isMainFrame {
+                        self.evaluateJavaScript(arm, in: info, in: Web.world) { _ in }
+                    }
+                    nodes += (node.value(forKey: "childFrames") as? [AnyObject]) ?? []
+                }
+            }
+        }
+    }
+
     /// Once the page has said all it has to about the wheel events it was
     /// sent: its answers come back in order, ahead of this one. A page that
     /// can't answer — a PDF, a page that failed — or that is stuck for a
@@ -4038,11 +4106,15 @@ final class ScrollRelay: NSObject, WKScriptMessageHandler {
         MainActor.assumeIsolated { tab?.scrolled(to: y, of: ceiling, screens: screens) }
     }
 
-    /// Reports at most once a frame, and passively, so a page that scrolls
-    /// smoothly without us keeps scrolling smoothly with us.
+    /// Reports passively, and at most ten times a second while the page
+    /// scrolls, with the last place always told once it stops. Once a
+    /// frame, it woke the page's script, read the page's height (a layout,
+    /// on a page that had just changed) and sent a message to the app's
+    /// main thread 60 to 120 times a second for a fill that moves in
+    /// hundredths and eases over 0.15 s anyway, and is off unless asked for.
     static let script = """
     (function () {
-      var waiting = false;
+      var waiting = false, last = 0;
       function tell() {
         var root = document.documentElement;
         var y = window.scrollY || root.scrollTop || 0;
@@ -4053,7 +4125,10 @@ final class ScrollRelay: NSObject, WKScriptMessageHandler {
       window.addEventListener('scroll', function () {
         if (waiting) return;
         waiting = true;
-        requestAnimationFrame(function () { waiting = false; tell(); });
+        var wait = Math.max(0, 100 - (Date.now() - last));
+        setTimeout(function () {
+          requestAnimationFrame(function () { waiting = false; last = Date.now(); tell(); });
+        }, wait);
       }, { passive: true });
       tell();
     })();

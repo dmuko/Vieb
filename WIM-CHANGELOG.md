@@ -13,6 +13,10 @@ section becomes the notes on the GitHub release. See [FORK.md](FORK.md).
 
 ## Unreleased
 
+### Changed
+
+- Vim keys: :set knows the settings Search added since 1.0.22 (pins.crossDeletes, tabs.doubleClickTitleBar, news.note). `swift test --filter VimSetTests`
+
 ## 1.0.22.1 — 2026-11-29
 
 The first Wim release, on Search 1.0.22 and what Search had merged after it.
