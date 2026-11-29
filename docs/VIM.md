@@ -245,6 +245,7 @@ sellaisinaan.
 | `<leader>s` | *(oma)* spaceMenu | spacet ja niiden tabit kirjainten takana (kohta 11) |
 | `<leader>t` | *(oma)* tabMenu | tämän spacen tabit (kohta 11) |
 | `<leader><leader>` | visitPreviousTab | edellinen välilehti, toisessakin spacessa (kohta 11) |
+| `:` | *(oma)* enterCommandMode | komentorivi osoitekentässä (kohta 12) |
 
 **Avaaminen**
 
@@ -667,7 +668,7 @@ unmap <leader><leader>
 
 ## 12. Komentotila (vaiheet 11 ja 12)
 
-Tila: **hyväksytty** · 2026-11-29 · haara `vim-command-spec` ·
+Tila: **vaihe 11 toteutettu** · 2026-11-29 · haarat `vim-command-spec` ja `vim-command` ·
 haastattelun päätökset kohdassa 12.9
 
 Vimin ja Viebin tapaan `:` avaa komentorivin. Erillistä riviä ikkunan
@@ -707,12 +708,17 @@ kentän alla näyttää täydennykset, ja sen yläpuolella on parametriohje.
 - `Browser`iin tulee `@Published var commanding = false` samaan tapaan kuin
   `summoning`. Se nollautuu `editing`in mukana (`didSet`), ja `edit()`,
   `launch()` ja `summon()` nollaavat sen kuten `bookmarksField`in.
-- Kentän alussa on merkki `:` sivustohakumerkin paikalla ja samalla
-  piirrolla (Omnibox.swift:137). Placeholder on "Command", ja VoiceOverille
-  `FieldMode`en tulee `.command` ("Command line").
-- `guess()` saa haaran ennen `onlyBookmarks`ia: `offers` ja parametriohje
-  (`typing.hint`) tulevat `VimCommandLine.offers(for:in:)`ilta. Mitään ei
-  kysytä hakukoneelta, paitsi `:open`- ja `:tabnew`-osoitteille (12.4).
+- Kentän alussa on merkki `:` (`CommandChip`) sivustohakumerkin paikalla ja
+  samalla piirrolla, myös osoiterivissä. Placeholder on "Command", ja
+  VoiceOver lukee kentän nimeksi "Command line". `FieldMode`en ei tullut
+  uutta tapausta, koska sitä luetaan muualla ⌘T:n ja ⌘L:n eroon.
+- `commanding` on välilehden oma (`commandLine: Tab.ID?`) kuten
+  `bookmarksField`, koska tyhjän välilehden kenttä näkyy ilman `editing`iä.
+- `guess()` saa haaran ennen `onlyBookmarks`ia: `offers`, parametriohje
+  (`typing.hint`) ja huomautus (`typing.commandNote`) tulevat
+  `VimCommandLine.answer(_:in:)`ilta. Hakukoneelta ei kysytä mitään:
+  `:open`in ja `:tabnew`in osoitteet tulevat osoitekentän omista paikoista
+  (`placeOffers`).
 - `submit()` saa haaran alkuun: `VimCommandLine.run(typed, in:)`. Return ajaa
   aina sen, mitä kentässä lukee. Listan rivi on jo kentässä, koska Tab ja
   nuolet kirjoittavat sen sinne (12.3).
@@ -744,17 +750,23 @@ komennon nimelle tai parametrille.
 - Kierto palaa listan lopusta alkuun. Kun kierron aikana kirjoitetaan
   merkki, kierto loppuu ja ehdokkaat lasketaan kentän tekstistä.
 - Tab-näppäin kulkee jo nyt `App.swift`in koukun kautta
-  (`browser.walk(±1)`, App.swift:2183). Komentotilassa sama haara kutsuu
-  `browser.completeCommand(±1)`:tä, joka kirjoittaa ehdokkaan kenttään
-  `completed`in kautta kuten ⌘L:n osoite (`want != synced`,
-  Omnibox.swift:628). `Coordinator`iin ei tarvita muutoksia.
+  (`browser.walk(±1)`, App.swift:2183), samoin nuolet ja ⌃J/⌃K.
+  Komentotilassa `walk` kutsuu `browser.completeCommand(±1)`:tä, joka
+  kirjoittaa ehdokkaan kenttään `completed`in kautta kuten ⌘L:n osoite
+  (`want != synced`). Kierron aikana `typed` kirjoitetaan `guess()`in ohi,
+  jotta lista pysyy. Kun ehdokkaita ei ole, Tab jää kenttään.
+- Rivin napsautus kirjoittaa sen kenttään kuten Tab.
 - Harmaata päätettä (`ending`) ei käytetä komentotilassa, jotta Tab tekee
   aina saman asian.
-- **Komennon nimet** täsmätään alusta (`tabn` → `tabnew`, `tabnext`) ja
-  sitten sanojen alusta ja `Fuzzy.abbreviates`illa kuten
-  `AddressCommand.listed`: `pin tab` löytää `togglePinTab`in, `reader`
-  valikkokomennon Reader View. Rivillä on nimi, otsikko ja näppäin
-  (`⇧⌘R`, Vim-näppäin kuten `gt`).
+- **Komennon nimet** täsmätään nimen ja lyhenteiden alusta (`tab` →
+  `tabnew`, `tabnext`, `close` lyhenteellään `tabclose`), sitten otsikon
+  sanojen alusta (`pin` → `togglePinTab`, "Pin or unpin the tab") ja
+  lopuksi kirjainjärjestyksellä (`Fuzzy.abbreviates`, `sctb` →
+  `scrollToBottom`). Kirjainjärjestystä ei käytetä, kun jokin nimi alkaa
+  kirjoitetulla, koska se löytää puolet valikosta. Rivillä on nimi,
+  otsikko ja näppäin (`⇧⌘R`, Vim-näppäin kuten `gt`).
+- Return ajaa nimen, lyhenteen tai ainoan komennon, jonka nimi alkaa
+  kirjoitetulla, kuten Vimin `:tabc`.
 - Ehdokkaita näytetään enintään 10, kuten kirjanmerkkikentässä.
 
 ### 12.4 Komennot ja parametriohjeet
@@ -790,12 +802,14 @@ törmäävät, ylempi voittaa.
 | `reload`, `back`, `forward` | `r` | – | kuten `r`, `H`, `L` |
 | `space {space}` | – | spacet (`everySpace`), profiilin nimi rivillä, kun profiilit ovat samassa ikkunassa | `goToSpace` / `switchSpace(to:)` kuten `<leader>s` |
 | `spacenew` | – | – | `browser.askForSpace()` |
-| `pin`, `mute` | – | – | kiinnittää / mykistää etualan välilehden (vaihto) |
-| `split [address]` | `vsplit` | kuten `open` | Tabs › Split Current Page; osoitteen kanssa uusi pari |
+| `pin` | – | – | kiinnittää tai irrottaa etualan välilehden (`togglePinTab`) |
+| `mute` | – | – | Stop Sound in Tab (`tabs.mute`) |
+| `split` | `vsplit` | – | Tabs › Split Current Page (`tabs.split`) |
+| `print`, `reader`, `devtools`, `pip`, `hide` | – | – | valikkokomennot `file.print`, `view.reader`, `view.inspector`, `view.float`, `view.hide` |
 | `bookmarks`, `history`, `downloads` | – | – | paneelit kuten `AddressCommand` |
-| `settings [page \| setting]` | – | Asetusten sivut nimeltä ja jokainen asetus (12.6) | avaa Asetukset sivulta; asetuksella valittuna on sen rivi (`VimList.selected`) |
+| `settings [page]` | – | Asetusten sivut nimeltä | avaa Asetukset sivulta; vaiheessa 12 myös asetuksen rivi (`VimList.selected`) |
 | `set {setting}[=value]` | `se` | kohta 12.6 | kohta 12.6 |
-| `help [command]` | `h` | komennot | `?`-ohje; komennon kanssa ohje siihen kohtaan |
+| `help [command]` | `h` | komennot | `?`-ohje; komennon kanssa sen muoto ja selitys listan paikalla, kenttä jää auki eikä värähdä |
 
 Kaikki komennot toimivat etualan välilehteen, ja jaetussa näkymässä
 korostettuun ruutuun, kuten Vim-näppäimet.
@@ -889,29 +903,36 @@ enum VimSetting {
 
 ### 12.7 Muutokset
 
-- **`VimCommandLine.swift`** (uusi): jäsennin, komentotaulukko
-  (`VimCommandLine.commands`), täydennykset ja parametriohje
-  (`offers(for:in:)`), `run`, historia, wildmenun kiertotila.
+- **`VimCommandLine.swift`** (uusi): jäsennin (`read`), komennot (`own`,
+  `vim`, `menus`, `commands(in:)`, `lookup`), täydennykset ja
+  parametriohje (`answer`), `prepare`, historia. Wildmenun kierto on
+  `Browser.completeCommand`issa.
 - **`VimSet.swift`** (uusi, vaihe 12): `VimSetting`, asetustaulukko,
   `:set`in jäsennys ja arvojen täydennys.
 - **`Vim.swift`**: `enterCommandMode` (`VimCommand`, oletus `:`, `title`,
   ryhmä Opening), ohjeeseen ryhmä Commands.
-- **`Browser.swift`**: `commanding`, haarat `guess()`issa, `submit()`issa,
-  `dismiss()`issa ja `walk()`issa, `completeCommand(_:)`, `FieldMode.command`.
+- **`Browser.swift`**: `commandLine`/`commanding`, `openCommandLine`,
+  `enterCommandLine(with:)`, `leaveCommandLine`, `closeCommandLine`,
+  `completeCommand(_:)`, haarat `guess()`issa, `submit()`issa, `take()`issa,
+  `dismiss()`issa ja `walk()`issa.
 - **`Omnibox.swift`**: `:`-merkki, placeholder, parametriohjeen rivi
   listan yläpuolella, `:` ensimmäisenä merkkinä `controlTextDidChange`ssa,
   ⌫ tyhjässä kentässä.
-- **`History.swift`**: `Suggestion.Kind.line(…)` komentorivin ehdokkaille
-  (nimi, otsikko, näppäin), kuten `.command`.
-- **`App.swift`**: Tab-haara (App.swift:2183) kutsuu komentotilassa
-  `completeCommand`ia.
+- **`History.swift`**: `Suggestion.Kind.line(shown:keys:symbol:)`
+  komentorivin ehdokkaille, kuten `.command`.
+- **`App.swift`**: Esc sulkee komentorivin yhdellä painalluksella, ja Tab
+  jää kenttään, kun ehdokkaita ei ole.
+- **`AddressLine.swift`**: `:`-merkki osoiterivin kenttään.
+- **`Bench.swift`**: `suggest`-verbin tilaan `commanding`, `hint`,
+  `hintLit` ja `commandNote`.
 - **`FieldState`**: `@Published var hint: CommandHint?`.
-- **`SettingsIndex.swift`**: hakusanat "command", "ex", ":set".
+- **`SettingsIndex.swift`**: hakusanat "command line", "command mode",
+  "ex", "vieb" (vaihe 12: ":set").
 - `docs/VIM.md` kohdat 5 ja 6, `CHANGELOG.md` Unreleased.
 
 ### 12.8 Testit
 
-- **VimTests** (vaihe 11): jäsennys (komento, parametrit, viimeinen ottaa
+- **VimCommandLineTests** (vaihe 11, oma tiedosto): jäsennys (komento, parametrit, viimeinen ottaa
   loput, ylimääräiset välilyönnit). Nimien täsmäys: tarkka, lyhenne,
   alku, sanat, ei mitään. Kolmen lähteen järjestys ja törmäykset.
   Wildmenu: Tab ja ⇧Tab kiertävät, yksi ehdokas lisää välilyönnin, merkki

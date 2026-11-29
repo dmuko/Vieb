@@ -38,13 +38,19 @@ struct Suggestion: Identifiable, Equatable {
         case elsewhere
         /// Not a place either: something the app itself does.
         case command(AddressCommand)
+        /// A line of Vim's command line (VimCommandLine.swift): the key is
+        /// the whole line Tab writes into the field, `shown` the word it
+        /// completes, `keys` the key that does the same, if any, and
+        /// `symbol` the row's mark, or nil for the site's icon (an address,
+        /// a tab).
+        case line(shown: String, keys: String?, symbol: String?)
 
         var isCommand: Bool { if case .command = self { return true }; return false }
         /// A page to go to, rather than words to search for or a command.
         var isPlace: Bool {
             switch self {
             case .open, .visited, .bookmark, .known, .searched, .elsewhere: return true
-            case .search, .suggested, .command: return false
+            case .search, .suggested, .command, .line: return false
             }
         }
     }
@@ -57,6 +63,7 @@ struct Suggestion: Identifiable, Equatable {
     /// ("Settings" typed with its capital), and two rows can't share a name.
     var id: String {
         if kind.isCommand { return "command " + key }
+        if case .line = kind { return "line " + key }
         if case .suggested = kind { return "suggested " + key }
         // By the page: the same words searched on two sites are two rows.
         if case .searched = kind { return "searched " + History.identity(for: url) }

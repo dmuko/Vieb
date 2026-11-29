@@ -2706,6 +2706,7 @@ final class Bench {
                 case .known: "known"
                 case .elsewhere: "elsewhere"
                 case .command: "command"
+                case .line: "line"
                 }
             }
             func state(_ extra: [String: Any] = [:]) -> [String: Any] {
@@ -2726,6 +2727,12 @@ final class Bench {
                     // What the field shows: what was typed and its grey ending,
                     // or the row walked to.
                     "completed": browser.completed,
+                    // Vim's command line (VimCommandLine.swift): up or not,
+                    // the command's form above the list, and its note.
+                    "commanding": browser.commanding,
+                    "hint": browser.typing.hint.map { ([$0.name] + $0.params).joined(separator: " ") } ?? "",
+                    "hintLit": browser.typing.hint?.lit ?? -1,
+                    "commandNote": browser.typing.commandNote ?? "",
                 ]
                 out.merge(extra) { _, new in new }
                 return out

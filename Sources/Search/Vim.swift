@@ -57,6 +57,9 @@ enum VimCommand: String, CaseIterable {
     /// Vimium's name (its ^): the tab in front before this one, in
     /// whichever space it is.
     case visitPreviousTab
+    /// Vim's and Vieb's :, which Vimium has not: the field as a command
+    /// line (VimCommandLine.swift).
+    case enterCommandMode
 
     /// Vimium's own keys for them, made for a row of tabs across the top:
     /// K goes right, J left.
@@ -77,6 +80,7 @@ enum VimCommand: String, CaseIterable {
         "gs": .focusTabList,
         "gn": .nextSpace, "gp": .previousSpace,
         "<leader>s": .spaceMenu, "<leader>t": .tabMenu, "<leader><leader>": .visitPreviousTab,
+        ":": .enterCommandMode,
     ]
 
     /// The leader, as Vim's own `let mapleader` sets it: Space unless a
@@ -164,6 +168,7 @@ enum VimCommand: String, CaseIterable {
         case .spaceMenu: "Pick a space, then a tab"
         case .tabMenu: "Pick a tab of this space"
         case .visitPreviousTab: "Previous tab"
+        case .enterCommandMode: "Command line"
         }
     }
 
@@ -181,7 +186,7 @@ enum VimCommand: String, CaseIterable {
         case .enterFindMode, .performFind, .performBackwardsFind: .find
         case .linkHints, .linkHintsNewTab, .focusInput: .links
         case .openField, .openFieldNewTab, .openBookmarks, .openBookmarksNewTab, .openTabs, .editAddress,
-             .editAddressNewTab: .opening
+             .editAddressNewTab, .enterCommandMode: .opening
         case .enterInsertMode, .showHelp, .removeRow: .other
         }
     }
@@ -709,6 +714,13 @@ final class VimKeys: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
     }
 
+    /// A command run by its name from the command line (VimCommandLine),
+    /// as its key would run it.
+    func perform(_ command: VimCommand) {
+        guard let browser else { return }
+        run(command, in: browser, repeating: false)
+    }
+
     private func run(_ command: VimCommand, in browser: Browser, repeating: Bool) {
         if tabCursor.id != nil {
             if walkTabs(command, in: browser) { return }
@@ -758,6 +770,7 @@ final class VimKeys: ObservableObject {
         case .spaceMenu: openSpaces(in: browser)
         case .tabMenu: openTabs(in: browser, fromSpaces: false)
         case .visitPreviousTab: visitPrevious(in: browser)
+        case .enterCommandMode: browser.openCommandLine()
         case .togglePinTab:
             guard let tab = browser.active else { break }
             if tab.pin != nil { browser.unpin(tab) } else { browser.pin(tab) }
