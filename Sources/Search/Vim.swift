@@ -731,6 +731,13 @@ final class VimKeys: ObservableObject {
         return true
     }
 
+    /// A click on the page's cover: the leader's menu, or what can follow,
+    /// put away, as Escape would.
+    func putAwayLeader() {
+        menu = nil
+        clear()
+    }
+
     private func clear() {
         expiry?.cancel()
         expiry = nil
@@ -750,7 +757,9 @@ final class VimKeys: ObservableObject {
     /// What can follow the keys typed shows, if nothing does in 0.4 s.
     private func showNext() {
         nextKeys?.cancel()
-        showsNext = false
+        // Already up: it follows the keys typed at once, rather than going
+        // and coming back with the page's cover between two keys.
+        guard !showsNext else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.pending.isEmpty else { return }
             self.showsNext = true
@@ -1461,6 +1470,9 @@ struct VimLayer: View {
     /// The tab in front, so the badge follows a tab change (i is per tab).
     let activeID: Tab.ID?
     @ObservedObject private var tabs: VimTabCursor
+    /// For Settings › Hide the page behind the field, changed while a
+    /// leader's panel is up.
+    @ObservedObject private var prefs = Shared.prefs
 
     init(vim: VimKeys, activeID: Tab.ID?) {
         self.vim = vim
@@ -1469,23 +1481,22 @@ struct VimLayer: View {
     }
 
     /// Settings › Hide the page behind the field, for the leader's panels.
-    private var hidesPage: Bool { vim.browser?.prefs.fieldHidesPage ?? false }
+    private var hidesPage: Bool { prefs.fieldHidesPage }
 
     var body: some View {
         ZStack {
-            if vim.helping {
-                VimHelp(map: vim.map) { vim.helping = false }
-                    .transition(.opacity)
-            }
             // The page out of the way while a leader's panel is up, as under
             // ⌘K's field (Omnibox.swift). One cover for both panels, so going
             // from what can follow to the tabs or the spaces doesn't take it
-            // away and bring it back.
+            // away and bring it back. A click on it puts the panel away, as
+            // a click on ⌘K's does, rather than landing on a page the cover
+            // hides.
             if covering {
                 Rectangle()
                     .fill(Palette.ground.opacity(hidesPage ? 1 : 0.74))
                     .ignoresSafeArea()
-                    .allowsHitTesting(false)
+                    .contentShape(Rectangle())
+                    .onTapGesture { vim.putAwayLeader() }
                     .transition(.opacity)
             }
             if let menu = vim.menu {
@@ -1493,6 +1504,12 @@ struct VimLayer: View {
                     .transition(.opacity)
             } else if vim.showsNext, !vim.pending.isEmpty {
                 VimNextPanel(typed: vim.pending, map: vim.map)
+                    .transition(.opacity)
+            }
+            // Above the cover: Settings › Vim keys › Show can bring it up
+            // while a leader's panel is.
+            if vim.helping {
+                VimHelp(map: vim.map) { vim.helping = false }
                     .transition(.opacity)
             }
             if let words = badge {
@@ -1509,11 +1526,11 @@ struct VimLayer: View {
                     .transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: 0.12), value: badge)
-        .animation(.easeOut(duration: 0.12), value: vim.helping)
-        .animation(.easeOut(duration: 0.12), value: vim.menu == nil)
-        .animation(.easeOut(duration: 0.12), value: vim.showsNext)
-        .animation(.easeOut(duration: 0.12), value: covering)
+        .animation(Motion.quick, value: badge)
+        .animation(Motion.quick, value: vim.helping)
+        .animation(Motion.quick, value: vim.menu == nil)
+        .animation(Motion.quick, value: vim.showsNext)
+        .animation(Motion.quick, value: covering)
     }
 
     /// A leader's panel is up: a menu, or what can follow the keys typed.

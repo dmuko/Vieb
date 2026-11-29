@@ -427,6 +427,7 @@ private struct VimMenuRow: View {
             .frame(width: 14, height: 14)
             Text(row.title.isEmpty ? " " : row.title)
                 .font(.system(size: 12.5))
+                .foregroundStyle(Palette.ink)
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 4)
