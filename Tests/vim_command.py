@@ -12,8 +12,10 @@ letter of it. On: : raises the field over the page as the command line,
 Tab completes the name and the next Tab goes round the rows, the command's
 form stands above the list, Return runs the line (b and a tab's name goes
 to it), a line that can't run stays with the field shivering, Escape puts
-it away whatever was typed. A : typed first in ⌘T's field makes it the
-command line, and ⌫ on it empty makes it an address field again. An empty
+it away whatever was typed. A : typed first in ⌘T's field, or over the
+address ⌘L and o raise, makes it the command line, and ⌫ on it empty makes
+it an address field again. A row clicked goes into the line, the caret
+after it. An empty
 line offers the lines run before. :set completes a setting's id and its =,
 changes it as Settings' control does, and set name? answers in the field.
 :map writes its line into the mappings and the key does it; :unmap takes it
@@ -133,6 +135,29 @@ try:
          and placeholder() != "Command", (st, placeholder()))
     key(ESC, settle=0.6)
     sv.sp("select", id=a); time.sleep(0.6)
+
+    # ⌘L and o raise the page's address selected whole: a : typed over it
+    # is the command line's, not the start of an address.
+    press(37, "l", ["cmd"], settle=0.8)
+    t.ok("⌘L raises the page's address", field()["typed"] != "", field())
+    type_(":")
+    st = field()
+    t.ok("a : over ⌘L's address makes it the command line", st["commanding"] and st["typed"] == "", st)
+    key(ESC, settle=0.6)
+    sv.cmd({"do": "vimkey", "chars": "o", "code": 31}); time.sleep(0.8)
+    type_(":")
+    st = field()
+    t.ok("and over o's", st["commanding"] and st["typed"] == "", st)
+    key(ESC, settle=0.6)
+
+    # A row clicked goes into the line with the caret after it: the next
+    # key carries on, never types over it.
+    colon(); type_("tabo")
+    st = sv.cmd({"do": "suggest", "action": "take", "index": 0})
+    t.ok("a row clicked is written into the line", st["typed"] == "tabnew " and st["commanding"], st)
+    type_("x")
+    t.ok("and the next key carries it on", field()["typed"] == "tabnew x", field()["typed"])
+    key(ESC, settle=0.6)
 
     # :set (VimSet.swift).
     colon(); type_("set vim.h"); key(TAB)

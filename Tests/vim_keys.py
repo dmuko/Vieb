@@ -30,7 +30,7 @@ t = sv.T()
 
 CODES = {"f": 3, "F": 3, "s": 1, "e": 14, "h": 4, "j": 38, "k": 40, "d": 2, "u": 32, "g": 5, "G": 5, "K": 40, "J": 38, "i": 34, "x": 7, "/": 26, "?": 27, "a": 0,
          "o": 31, "O": 31, "l": 37, "b": 11, "B": 11, "T": 17, "E": 14, "p": 35, "w": 13, "n": 45,
-         " ": 49, "t": 17, ",": 43}
+         " ": 49, "t": 17, ",": 43, "z": 6}
 
 
 def key(ch, mods=None, ignoring=None, settle=0.5):
@@ -163,6 +163,11 @@ try:
     t.ok("? lists the keys", key("?", mods=["shift"], ignoring="+")["helping"] is True)
     t.ok("Escape puts the list away", key(ESC)["helping"] is False)
 
+    # < has its own key on a Finnish keyboard: the page's, never the start
+    # of <space>s.
+    lt = sv.cmd({"do": "vimkey", "chars": "<", "code": 50}); time.sleep(0.3)
+    t.ok("< is the page's, nothing pending", lt["taken"] is False and lt["pending"] == "", lt)
+
     # Hints: f clicks, F opens behind, Escape takes them away, gi types.
     links = (f"<a id=one href='{sv.BASE}/first'>one</a> <a id=two href='{sv.BASE}/second'>two</a> "
              "<button id=three onclick=\"document.title='clicked'\">three</button> <input id=field>")
@@ -175,6 +180,16 @@ try:
          (picked, sv.ev(a, "document.title")))
     key("f"); gone = key(ESC)
     t.ok("Escape takes the hints away", gone["taken"] and gone["hints"] == "", gone)
+    # The page taking them away (scrolled, resized): the keys are Vim's
+    # again, not swallowed by hints no longer there.
+    key("f"); sv.ev(a, "dispatchEvent(new Event('resize')); true"); time.sleep(0.5)
+    after = key("z")
+    t.ok("the page taking the hints away ends them", after["hints"] == "" and after["taken"] is False, after)
+    # A letter no hint goes on with is turned away; the right one still picks.
+    sv.ev(a, "document.title = 'links'; true")
+    key("f"); key("k"); key("k"); picked = key("f", settle=0.8)
+    t.ok("letters no hint has are let go of", picked["hints"] == "" and sv.ev(a, "document.title") == "clicked",
+         (picked, sv.ev(a, "document.title")))
     tabs = sv.cmd({"do": "vimkey", "chars": "z", "code": 6})["tabs"]
     key("F", ignoring="f"); behind = key("d", settle=1.2)
     t.ok("F opens the link in a tab behind", behind["tabs"] == tabs + 1 and behind["active"].lower().startswith(a.lower()),

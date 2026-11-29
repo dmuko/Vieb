@@ -423,7 +423,13 @@ enum VimSet {
             guard !shown.isEmpty else { return .failure(.init("set {setting}[=value]: which setting?")) }
             return .failure(.init(shown.joined(separator: "  "), refused: false))
         }
-        return .success { for change in changes { change(prefs) } }
+        // Asked and changed on one line: the field goes with the change,
+        // so the answer is said where Search says things, not dropped.
+        let answer = shown.joined(separator: "  ")
+        return .success {
+            for change in changes { change(prefs) }
+            if !answer.isEmpty { browser.announce(answer) }
+        }
     }
 
     /// What a setting takes, in words: on or off, its values, a range.
@@ -464,9 +470,7 @@ enum VimSet {
                            url: blank, kind: .line(shown: value.name, keys: nil, symbol: value.name == now ? "checkmark" : "circle"))
             }
         }
-        let stem = word.hasPrefix("no") && settings[word] == nil ? String(word.dropFirst(2)) : word
-        let negated = stem.count != word.count
-        return found(stem).prefix(VimCommandLine.limit).map { item in
+        return named(word).prefix(VimCommandLine.limit).map { item, negated in
             let setting = settings[item.id]
             let only = { if case .settingsOnly = setting?.kind { return true } else { return false } }()
             // A choice, a number or letters: the = for its value, typed next.
@@ -475,6 +479,23 @@ enum VimSet {
             return Suggestion(key: lead + written, title: item.title, url: blank,
                               kind: .line(shown: item.id, keys: only ? "Settings" : setting?.read(prefs), symbol: item.icon))
         }
+    }
+
+    /// The settings a word being typed can be, each with whether it is
+    /// written after a no: first those it begins as it is (no is the start
+    /// of notifications.ask too), then the toggles a no before it turns off,
+    /// since only a toggle can be. By Find's words only when neither has any.
+    static func named(_ word: String) -> [(item: SettingsItem, negated: Bool)] {
+        func toggles(_ items: [SettingsItem]) -> [SettingsItem] {
+            items.filter { settings[$0.id]?.kind == .toggle }
+        }
+        let stem = word.hasPrefix("no") ? String(word.dropFirst(2)) : nil
+        let plain = found(word, wordsToo: false)
+        let off = stem.map { toggles(found($0, wordsToo: false)) } ?? []
+        guard plain.isEmpty, off.isEmpty else {
+            return plain.map { ($0, false) } + off.map { ($0, true) }
+        }
+        return found(word).map { ($0, false) } + (stem.map { toggles(found($0)) } ?? []).map { ($0, true) }
     }
 
     /// Settings for a word: those whose id begins with it, else those

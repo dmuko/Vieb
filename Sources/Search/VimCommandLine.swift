@@ -125,7 +125,7 @@ enum VimCommandLine {
         Command(name: "tabprevious", aliases: ["tabp", "tabNext", "tabN"], title: "Previous tab", vim: .previousTab) { browser, _ in
             .success { browser.step(-1) }
         },
-        Command(name: "reload", title: "Reload the page", vim: .reload) { browser, _ in .success { browser.reload() } },
+        Command(name: "reload", aliases: ["r"], title: "Reload the page", vim: .reload) { browser, _ in .success { browser.reload() } },
         Command(name: "back", title: "Back", vim: .goBack) { browser, _ in .success { browser.back() } },
         Command(name: "forward", title: "Forward", vim: .goForward) { browser, _ in .success { browser.forward() } },
         Command(name: "space", title: "Go to a space", param: .space,
@@ -353,10 +353,18 @@ enum VimCommandLine {
             }
         case .space:
             let needle = typed.lowercased()
-            return browser.everySpace
+            let spaces = browser.everySpace
+            // With profiles in one window, each row says whose space it is,
+            // as <leader>s's headings do.
+            let profiles = Set(spaces.map(\.profileID)).count > 1
+            return spaces
                 .filter { needle.isEmpty || $0.name.lowercased().contains(needle) }
                 .sorted { ($0.name.lowercased().hasPrefix(needle) ? 0 : 1) < ($1.name.lowercased().hasPrefix(needle) ? 0 : 1) }
-                .map { row($0.name, $0.id == browser.spaceID ? "This space" : "", symbol: $0.symbol) }
+                .map { space in
+                    let owner = profiles ? Profiles.shared.list.first { $0.id == space.profileID }?.name : nil
+                    let here = space.id == browser.spaceID ? "This space" : nil
+                    return row(space.name, [owner, here].compactMap { $0 }.joined(separator: " · "), symbol: space.symbol)
+                }
         case .page, .pageOrSetting:
             let needle = typed.lowercased()
             let named = pages.filter { needle.isEmpty || $0.title.lowercased().hasPrefix(needle) || $0.rawValue.hasPrefix(needle) }
@@ -368,7 +376,7 @@ enum VimCommandLine {
         case .mapping:
             return VimMapLine.mapValues(for: line, in: browser)
         case .mapped:
-            return VimMapLine.keyRows(line, map: browser.vim.map)
+            return VimMapLine.keyRows(line, in: browser)
         case .command:
             let keys = VimKeysShown(browser)
             return (typed.isEmpty ? Array(own.filter { $0.available(browser) }) : named(typed, in: browser)).map {
@@ -407,11 +415,18 @@ enum VimCommandLine {
         guard let url = browser.destination(for: words) else {
             return .failure(Problem("Not an address, and no engine to search with"))
         }
+        // A peek in front is the page the line was typed over, as Vim's
+        // keys take it (VimPage.page): :open takes the peek there, as Return
+        // in ⌘L's field over it does, not the tab underneath. Asked now:
+        // the field put away before the line runs forgets it was the peek's.
+        let peek = !newTab && browser.peekInFront ? browser.peekTab : nil
         return .success {
             if let page = InternalPage(url: url) {
                 browser.show(page)
             } else if newTab {
                 browser.open(url, foreground: true, from: browser.active, loose: true)
+            } else if let peek, browser.peekInFront, browser.peekTab === peek {
+                peek.go(to: url)
             } else {
                 browser.submit(address: url)
             }

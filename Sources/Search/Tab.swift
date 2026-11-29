@@ -4018,6 +4018,15 @@ final class ScrollRelay: NSObject, WKScriptMessageHandler {
         didReceive message: WKScriptMessage
     ) {
         guard let body = message.body as? [String: Any] else { return }
+        // Vim's hints taken away by the page scrolling, resizing or going
+        // (VimPage.drawHints): the keys stop being theirs.
+        if body["vimHints"] != nil {
+            MainActor.assumeIsolated {
+                guard let page = tab?.built else { return }
+                NotificationCenter.default.post(name: VimKeys.hintsGone, object: page)
+            }
+            return
+        }
         if let side = body["side"] as? String {
             MainActor.assumeIsolated { tab?.built?.answer(free: side == "free") }
             return

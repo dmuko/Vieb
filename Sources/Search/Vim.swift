@@ -269,9 +269,10 @@ struct VimMappings: Equatable {
 
     /// let mapleader = "," — Vim's own line. The key in quotes, single or
     /// double: a character, a space, <space> (or Vim's \<Space>), <c-x>.
+    private static let letLeader = try! Regex(#"^let\s+mapleader\s*=\s*(["'])(.*)\1$"#)
+
     private mutating func readLet(_ line: String) -> String? {
-        let pattern = #"^let\s+mapleader\s*=\s*(["'])(.*)\1$"#
-        guard let match = line.firstMatch(of: try! Regex(pattern)),
+        guard let match = line.firstMatch(of: VimMappings.letLeader),
               let value = match.output[2].substring.map(String.init)
         else {
             return line.hasPrefix("let mapleader")
@@ -361,31 +362,48 @@ struct VimSequence {
         case pass
     }
 
-    var map: [String: VimCommand]
-    private(set) var typed = ""
+    var map: [String: VimCommand] {
+        didSet { split = VimSequence.split(map) }
+    }
+    /// The keys typed so far, a key each: <space> one, not seven.
+    private(set) var keys: [String] = []
+    /// `map` by its keys split the same way, so that < typed is < and not
+    /// the start of <space>, and <, c, -, d, > typed one by one isn't <c-d>.
+    private var split: [[String]: VimCommand]
+
+    /// The keys typed so far as written, for the badge.
+    var typed: String { keys.joined() }
 
     init(map: [String: VimCommand] = VimCommand.defaults) {
         self.map = map
+        split = VimSequence.split(map)
     }
 
+    private static func split(_ map: [String: VimCommand]) -> [[String]: VimCommand] {
+        Dictionary(map.map { (VimMappings.keys($0.key), $0.value) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// Whether the keys typed so far begin with this one.
+    func begins(with key: String) -> Bool { keys.first == key }
+
     mutating func feed(_ key: String) -> Outcome {
-        let keys = typed + key
-        if let command = map[keys] {
-            typed = ""
+        let typed = keys + [key]
+        if let command = split[typed] {
+            keys = []
             return .run(command)
         }
-        if map.keys.contains(where: { $0.count > keys.count && $0.hasPrefix(keys) }) {
-            typed = keys
+        if split.keys.contains(where: { $0.count > typed.count && $0.starts(with: typed) }) {
+            keys = typed
             return .pending
         }
         // g then something that follows no g: forget the g, and the key
         // counts on its own, as it does in Vimium.
-        guard !typed.isEmpty else { return .pass }
-        typed = ""
+        guard !keys.isEmpty else { return .pass }
+        keys = []
         return feed(key)
     }
 
-    mutating func reset() { typed = "" }
+    mutating func reset() { keys = [] }
 }
 
 @MainActor
@@ -413,13 +431,28 @@ final class VimKeys: ObservableObject {
         let newTab: Bool
         let alphabet: String
         var typed = ""
+        /// The hints' letters, once the page has said how many there are:
+        /// a letter no hint goes on with is turned away here, not asked of
+        /// the page.
+        var labels: [String]?
         /// Drawn on the page: until then letters wait in `typed`.
         var shown = false
 
+        /// Whether a hint goes on with these letters; any might, until the
+        /// labels are known.
+        func goesOn(_ letters: String) -> Bool {
+            labels?.contains { $0.hasPrefix(letters) } ?? true
+        }
+
         static func == (a: Hinting, b: Hinting) -> Bool {
             a.tab == b.tab && a.page === b.page && a.newTab == b.newTab && a.typed == b.typed && a.shown == b.shown
+                && a.labels == b.labels
         }
     }
+
+    /// Posted with the page when the page took its hints away itself
+    /// (scrolled, resized, went): VimPage.drawHints.
+    static let hintsGone = Notification.Name("SearchVimHintsGone")
 
     private(set) weak var browser: Browser?
     private var sequence = VimSequence()
@@ -440,9 +473,17 @@ final class VimKeys: ObservableObject {
     /// The keys as they are now, for the list of keys.
     var map: [String: VimCommand] {
         guard let browser else { return sequence.map }
-        return VimMappings(browser.prefs.vimMappings)
-            .applied(to: VimCommand.defaults(column: browser.prefs.sidebar, rows: list?.remove != nil))
+        let made = (written: browser.prefs.vimMappings, column: browser.prefs.sidebar, rows: list?.remove != nil)
+        // Read again only when what it is made of has changed: the list of
+        // keys and the command line's rows ask for it on every redraw.
+        if let madeMap, madeMap.written == made.written, madeMap.column == made.column, madeMap.rows == made.rows {
+            return madeMap.map
+        }
+        let map = VimMappings(made.written).applied(to: VimCommand.defaults(column: made.column, rows: made.rows))
+        madeMap = (made.written, made.column, made.rows, map)
+        return map
     }
+    private var madeMap: (written: String, column: Bool, rows: Bool, map: [String: VimCommand])?
     private var expiry: DispatchWorkItem?
     private var nextKeys: DispatchWorkItem?
     /// Search's own pages with rows to walk, each saying its tab.
@@ -476,9 +517,21 @@ final class VimKeys: ObservableObject {
     private var fronts: AnyCancellable?
     /// A tab to pick once its space has come in (<leader><leader>).
     var selectOnArrival: Tab.ID?
+    /// The page taking its hints away.
+    private var hintsLost: NSObjectProtocol?
+    /// This window's, for what is kept by window (<leader><leader>).
+    let windowID = UUID()
 
     init(browser: Browser) {
         self.browser = browser
+        hintsLost = NotificationCenter.default.addObserver(forName: VimKeys.hintsGone, object: nil, queue: .main) {
+            [weak self] note in
+            let page = note.object as AnyObject?
+            MainActor.assumeIsolated {
+                guard let self, let hints = self.hinting, hints.page === page else { return }
+                self.hinting = nil
+            }
+        }
         // Told before the space is in (willSet): looked at once it is.
         arrivals = browser.$spaceID.dropFirst().sink { [weak self] _ in
             DispatchQueue.main.async {
@@ -566,7 +619,7 @@ final class VimKeys: ObservableObject {
             let mappings = VimMappings(written)
             sequence = VimSequence(map: mappings.applied(to: VimCommand.defaults(column: column, rows: rows)))
             leader = mappings.leader
-            spaceLeads = sequence.map.keys.contains { $0.hasPrefix("<space>") }
+            spaceLeads = sequence.map.keys.contains { VimMappings.keys($0).first == "<space>" }
             clear()
         }
         // ⌃J and the rest in a list's field: before everything, since the
@@ -634,7 +687,7 @@ final class VimKeys: ObservableObject {
             return true
         }
         // The leader held down: once is all, not <leader><leader>.
-        if event.isARepeat, sequence.typed.hasPrefix(leader) { return true }
+        if event.isARepeat, sequence.begins(with: leader) { return true }
         // The n of gn held down: gn again if it repeats (gt does), else
         // nothing, never n alone (the next match).
         if event.isARepeat, let held, held.code == event.keyCode {
@@ -650,7 +703,7 @@ final class VimKeys: ObservableObject {
             pending = sequence.typed
             // A key begun with the leader waits for the next however long
             // it takes, and after a moment shows what can come next.
-            if sequence.typed.hasPrefix(leader) {
+            if sequence.begins(with: leader) {
                 expiry?.cancel()
                 showNext()
             } else {
@@ -1012,8 +1065,18 @@ final class VimKeys: ObservableObject {
                 self.hinting = nil
                 return
             }
-            page.callInSearch(VimPage.drawHints, arguments: ["labels": labels]) { [weak self] _ in
+            // Letters typed before the labels were known: as many of them
+            // as a hint goes on with.
+            self.hinting?.labels = labels
+            while let typed = self.hinting?.typed, !typed.isEmpty, self.hinting?.goesOn(typed) == false {
+                self.hinting?.typed.removeLast()
+            }
+            page.callInSearch(VimPage.drawHints, arguments: ["labels": labels]) { [weak self] drawn in
                 guard let self, self.hinting?.page === page else { return }
+                guard drawn as? Bool == true else {
+                    self.hinting = nil
+                    return
+                }
                 self.hinting?.shown = true
                 // Letters typed while they were being drawn.
                 if let typed = self.hinting?.typed, !typed.isEmpty { self.filter(typed, in: browser) }
@@ -1045,8 +1108,11 @@ final class VimKeys: ObservableObject {
         guard let letter = name?.lowercased(), letter.count == 1, hints.alphabet.contains(letter) else {
             return true  // anything else does nothing while they are up
         }
-        hinting?.typed += letter
-        if hints.shown { filter(hinting?.typed ?? "", in: browser) }
+        // A letter no hint goes on with: not taken.
+        let typed = hints.typed + letter
+        guard hints.goesOn(typed) else { return true }
+        hinting?.typed = typed
+        if hints.shown { filter(typed, in: browser) }
         return true
     }
 
@@ -1059,10 +1125,9 @@ final class VimKeys: ObservableObject {
             case "hit":
                 self.hinting = nil
                 self.follow(answer, on: page, newTab: hints.newTab, in: browser)
-            case "none":
-                // A letter no hint goes on with: not taken.
-                if hints.typed == typed { self.hinting?.typed.removeLast() }
-            case "more":
+            case "none", "more":
+                // Letters no hint goes on with are turned away before they
+                // are asked about (Hinting.goesOn).
                 break
             default:
                 // Scrolled or gone with the page: nothing to pick from.
@@ -1227,9 +1292,17 @@ enum VimPage {
     const state = { items: found.map((f) => ({ ...f })), host: null };
     state.end = () => {
       if (state.host) state.host.remove();
-      removeEventListener('scroll', state.end, true);
-      removeEventListener('resize', state.end, true);
+      removeEventListener('scroll', state.lost, true);
+      removeEventListener('resize', state.lost, true);
+      removeEventListener('pagehide', state.lost, true);
       if (globalThis.__vimHints === state) globalThis.__vimHints = null;
+    };
+    // Taken away by the page, not by a key: Search is told, so the keys
+    // stop being the hints'.
+    state.lost = () => {
+      if (globalThis.__vimHints !== state) return;
+      state.end();
+      try { webkit.messageHandlers.officeScroll.postMessage({ vimHints: 'gone' }); } catch (e) {}
     };
     globalThis.__vimHints = state;
     return found.length;
@@ -1237,14 +1310,26 @@ enum VimPage {
 
     /// The hints drawn over what they go on, in a closed root of their own
     /// the page can't style or see into. Scrolling takes them away, as the
-    /// things under them have moved.
+    /// things under them have moved. False when they can't be drawn: a
+    /// page of XML or SVG has no HTML to put them in.
     static let drawHints = #"""
     const state = globalThis.__vimHints;
     if (!state) return false;
-    const host = document.createElement('search-vim-hints');
+    const XHTML = 'http://www.w3.org/1999/xhtml';
+    const make = (name) => document.createElementNS(XHTML, name);
+    const root = document.body || document.documentElement;
+    if (!root || root.namespaceURI !== XHTML) {
+      state.end();
+      return false;
+    }
+    const host = make('search-vim-hints');
     host.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none;';
-    const shadow = host.attachShadow({ mode: 'closed' });
-    const style = document.createElement('style');
+    let shadow;
+    try { shadow = host.attachShadow({ mode: 'closed' }); } catch (e) {
+      state.end();
+      return false;
+    }
+    const style = make('style');
     style.textContent = `
       .h { position: fixed; padding: 1px 4px; border-radius: 4px; font: 700 11px/14px ui-monospace, Menlo, monospace;
            letter-spacing: .02em; text-transform: uppercase; color: #2b2200; background: #ffd84d;
@@ -1253,7 +1338,7 @@ enum VimPage {
       .h.gone { display: none; }`;
     shadow.appendChild(style);
     state.items.forEach((item, i) => {
-      const node = document.createElement('div');
+      const node = make('div');
       node.className = 'h';
       node.style.left = Math.max(0, Math.min(item.left, innerWidth - 24)) + 'px';
       node.style.top = Math.max(0, Math.min(item.top, innerHeight - 16)) + 'px';
@@ -1264,8 +1349,9 @@ enum VimPage {
     });
     (document.documentElement || document.body).appendChild(host);
     state.host = host;
-    addEventListener('scroll', state.end, true);
-    addEventListener('resize', state.end, true);
+    addEventListener('scroll', state.lost, true);
+    addEventListener('resize', state.lost, true);
+    addEventListener('pagehide', state.lost, true);
     return true;
     """#
 
@@ -1286,7 +1372,7 @@ enum VimPage {
       item.node.classList.toggle('gone', !on);
       if (on) {
         item.node.textContent = '';
-        const done = document.createElement('b');
+        const done = document.createElementNS('http://www.w3.org/1999/xhtml', 'b');
         done.textContent = typed;
         item.node.append(done, item.label.slice(typed.length));
       }
@@ -1436,20 +1522,24 @@ struct VimHelp: View {
                 Spacer()
                 Text("Esc to close").font(.caption).foregroundStyle(.secondary)
             }
-            HStack(alignment: .top, spacing: 28) {
-                ForEach(VimCommand.Group.allCases, id: \.self) { group in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(group.rawValue).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                        ForEach(rows(group), id: \.command) { row in
-                            HStack(spacing: 10) {
-                                Text(row.keys)
-                                    .font(.system(size: 12, weight: .medium, design: .monospaced))
-                                    .frame(minWidth: 44, alignment: .leading)
-                                Text(row.command.title).font(.system(size: 12))
+            // Groups with a key in them (unmapAll can leave none), side by
+            // side while the window has room, else in rows of fewer.
+            let groups = VimCommand.Group.allCases.map { ($0, rows($0)) }.filter { !$0.1.isEmpty }
+            ViewThatFits(in: .horizontal) {
+                ForEach([groups.count, 3, 2, 1].filter { $0 <= groups.count && $0 > 0 }, id: \.self) { across in
+                    Grid(alignment: .topLeading, horizontalSpacing: 28, verticalSpacing: 16) {
+                        ForEach(Array(stride(from: 0, to: groups.count, by: across)), id: \.self) { start in
+                            GridRow(alignment: .top) {
+                                ForEach(groups[start..<min(start + across, groups.count)], id: \.0) { entry in
+                                    column(entry.0, entry.1)
+                                }
                             }
                         }
                     }
                 }
+            }
+            if groups.isEmpty {
+                Text("No keys are mapped").font(.system(size: 12)).foregroundStyle(.secondary)
             }
         }
         .padding(20)
@@ -1464,6 +1554,20 @@ struct VimHelp: View {
 
     private struct Row { let keys: String; let command: VimCommand }
 
+    private func column(_ group: VimCommand.Group, _ rows: [Row]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(group.rawValue).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            ForEach(rows, id: \.command) { row in
+                HStack(spacing: 10) {
+                    Text(row.keys)
+                        .font(.system(size: 12, weight: .medium, design: .monospaced))
+                        .frame(minWidth: 44, alignment: .leading)
+                    Text(row.command.title).font(.system(size: 12)).fixedSize()
+                }
+            }
+        }
+    }
+
     /// A command's keys together (K, gt), in the order Vimium lists them.
     private func rows(_ group: VimCommand.Group) -> [Row] {
         VimCommand.allCases.filter { $0.group == group }.compactMap { command in
@@ -1474,20 +1578,25 @@ struct VimHelp: View {
 }
 
 /// Settings › Vim keys › Hint letters: a short box, monospaced, which goes
-/// back to Vimium's letters when emptied.
+/// back to Vimium's letters when emptied. Return on its row puts the caret
+/// in it, and Escape lets it go, the keys Vim's again, as the mappings'.
 struct VimHintField: View {
     @Binding var text: String
+    @FocusState private var focused: Bool
 
     var body: some View {
         TextField("", text: $text, prompt: Text(Preferences.vimHintDefault))
             .textFieldStyle(.plain)
             .font(.system(size: 12, design: .monospaced))
             .foregroundStyle(Palette.ink)
+            .focused($focused)
+            .onExitCommand { focused = false }
             .frame(width: 150)
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
             .background(Palette.wash, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             .onSubmit { if text.isEmpty { text = Preferences.vimHintDefault } }
+            .onVimPress { focused = true }
     }
 }
 
@@ -1701,6 +1810,7 @@ private struct VimRowMark: ViewModifier {
                     .allowsHitTesting(false)
             }
         }
+        .accessibilityAddTraits(picked ? .isSelected : [])
         .environment(\.vimPress, list.press(for: id))
     }
 }
@@ -1763,13 +1873,15 @@ private struct VimTabMark: ViewModifier {
     @ObservedObject var cursor: VimTabCursor
 
     func body(content: Content) -> some View {
-        content.overlay {
-            if cursor.id == id {
+        let picked = cursor.id == id
+        return content.overlay {
+            if picked {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(Color.accentColor.opacity(0.9), lineWidth: 2)
                     .allowsHitTesting(false)
             }
         }
+        .accessibilityAddTraits(picked ? .isSelected : [])
     }
 }
 

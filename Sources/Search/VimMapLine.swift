@@ -71,7 +71,15 @@ enum VimMapLine {
     /// What `keys` run with these lines over the defaults, if anything.
     static func mapped(_ keys: String, in text: String, prefs: Preferences) -> VimCommand? {
         let mappings = VimMappings(text)
-        return mappings.applied(to: VimCommand.defaults(column: prefs.sidebar))[key(keys, leader: mappings.leader)]
+        return every(text, prefs: prefs)[key(keys, leader: mappings.leader)]
+    }
+
+    /// Every key these lines over the defaults map, as :map and :unmap
+    /// read them: a window's, not a list's (dd lives in a list's keys
+    /// alone, and no line maps or unmaps it), so the rows offered are the
+    /// keys Return can take.
+    static func every(_ text: String, prefs: Preferences) -> [String: VimCommand] {
+        VimMappings(text).applied(to: VimCommand.defaults(column: prefs.sidebar))
     }
 
     private static func now(_ keys: String, in browser: Browser) -> String {
@@ -92,8 +100,8 @@ enum VimMapLine {
     /// The rows for map: the keys mapped now, to map again; once they are
     /// typed, the commands, by Vimium's names or their titles' words.
     static func mapValues(for line: VimCommandLine.Line, in browser: Browser) -> [Suggestion] {
-        let map = browser.vim.map
-        guard lit(line.rest) == 1 else { return keyRows(line, map: map) }
+        let map = every(browser.prefs.vimMappings, prefs: browser.prefs)
+        guard lit(line.rest) == 1 else { return keyRows(line, in: browser) }
         let keys = String(line.rest.prefix { !$0.isWhitespace })
         let typed = line.rest.dropFirst(keys.count).trimmingCharacters(in: .whitespaces).lowercased()
         let byCommand = Dictionary(grouping: map, by: \.value).mapValues { $0.map(\.key).sorted { ($0.count, $0) < ($1.count, $1) } }
@@ -112,9 +120,14 @@ enum VimMapLine {
 
     /// The rows for unmap, and for map's keys: the keys mapped now that
     /// begin with what is typed, and what each runs.
-    static func keyRows(_ line: VimCommandLine.Line, map: [String: VimCommand]) -> [Suggestion] {
+    static func keyRows(_ line: VimCommandLine.Line, in browser: Browser) -> [Suggestion] {
+        let text = browser.prefs.vimMappings
+        return keyRows(line, map: every(text, prefs: browser.prefs), leader: VimMappings(text).leader)
+    }
+
+    static func keyRows(_ line: VimCommandLine.Line, map: [String: VimCommand], leader: String) -> [Suggestion] {
         let typed = line.words
-        return map.keys.filter { typed.isEmpty || $0.hasPrefix(typed) }
+        return map.keys.filter { begins($0, with: typed, leader: leader) }
             .sorted { ($0.count, $0) < ($1.count, $1) }
             .prefix(VimCommandLine.limit)
             .compactMap { keys in
@@ -124,6 +137,24 @@ enum VimMapLine {
                                kind: .line(shown: VimKeys.shown(keys), keys: command.rawValue, symbol: "keyboard"))
                 }
             }
+    }
+
+    /// Whether a key as the map writes it (<c-d>, the leader in place of
+    /// <leader>) can be what is typed so far, written any way the lines
+    /// take: <C-D> as <c-d>, <leader> as the leader, and a name half typed
+    /// (<C-, <lea) as the start of one.
+    static func begins(_ mapped: String, with typed: String, leader: String) -> Bool {
+        guard !typed.isEmpty else { return true }
+        var whole = Substring(typed)
+        var open = ""
+        if let start = typed.lastIndex(of: "<"), !typed[start...].contains(">") {
+            whole = typed[..<start]
+            open = typed[start...].lowercased()
+        }
+        let written = key(String(whole), leader: leader)
+        guard mapped.hasPrefix(written) else { return false }
+        let after = mapped.dropFirst(written.count)
+        return after.hasPrefix(open) || ("<leader>".hasPrefix(open) && after.hasPrefix(leader))
     }
 
     /// What the keys typed do now, or what the command typed does.
