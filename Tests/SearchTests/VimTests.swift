@@ -47,7 +47,7 @@ final class VimTests: XCTestCase {
 
     func testKeysVimHasNoWordForGoOn() {
         XCTAssertNil(VimKeys.name(of: key("\r", code: 36)), "Return")
-        XCTAssertNil(VimKeys.name(of: key(" ", code: 49)), "Space")
+        XCTAssertNil(VimKeys.name(of: key(" ", code: 49, flags: .shift)), "⇧Space")
         XCTAssertNil(VimKeys.name(of: key("\t", code: 48)), "Tab")
         XCTAssertNil(VimKeys.name(of: key("\u{7f}", code: 51)), "⌫")
         XCTAssertNil(VimKeys.name(of: key(String(UnicodeScalar(NSDownArrowFunctionKey)!), code: 125)), "↓")
@@ -528,7 +528,7 @@ final class VimTests: XCTestCase {
 
     private func type(_ keys: String, _ browser: Browser) {
         let codes: [Character: UInt16] = ["g": 5, "s": 1, "j": 38, "k": 40, "x": 7, "p": 35, "G": 5, "y": 16,
-                                          "h": 4, "l": 37, "n": 45, "t": 17]
+                                          "h": 4, "l": 37, "n": 45, "t": 17, " ": 49, "f": 3, "d": 2]
         for letter in keys {
             let shifted = letter.isUppercase
             _ = browser.vim.take(key(String(letter), code: codes[letter] ?? 0, flags: shifted ? .shift : [],
@@ -807,6 +807,168 @@ final class VimTests: XCTestCase {
         browser.vim.helping = false
         prefs.vimMappings = ""
         XCTAssertTrue(browser.vim.take(key("j", code: 38), typing: false), "and back as it was")
+    }
+
+    // MARK: the leader (VimMenu.swift)
+
+    func testSpaceIsVimsOnlyAsTheLeader() {
+        XCTAssertEqual(VimKeys.name(of: key(" ", code: 49)), "<space>")
+        var spaced = VimSequence(map: VimMappings("").applied(to: VimCommand.defaults))
+        XCTAssertEqual(spaced.feed("<space>"), .pending)
+        XCTAssertEqual(spaced.feed("s"), .run(.spaceMenu))
+        XCTAssertEqual(spaced.feed("<space>"), .pending)
+        XCTAssertEqual(spaced.feed("<space>"), .run(.visitPreviousTab))
+        var comma = VimSequence(map: VimMappings("let mapleader = \",\"").applied(to: VimCommand.defaults))
+        XCTAssertEqual(comma.feed("<space>"), .pass, "Space the page's again")
+        XCTAssertEqual(comma.feed(","), .pending)
+        XCTAssertEqual(comma.feed("t"), .run(.tabMenu))
+        XCTAssertEqual(VimCommand.spaceMenu.group, .tabs)
+    }
+
+    func testLetMapleaderReadsAsVims() {
+        for (line, leader) in [("let mapleader = \",\"", ","), ("let mapleader=','", ","), ("let mapleader = \" \"", "<space>"),
+                               ("let mapleader = \"<Space>\"", "<space>"), ("let mapleader = \"\\<Space>\"", "<space>"),
+                               ("let mapleader = \"<c-g>\"", "<c-g>")] {
+            let lines = VimMappings(line)
+            XCTAssertEqual(lines.problems, [], line)
+            XCTAssertEqual(lines.leader, leader, line)
+        }
+        let wrong = VimMappings("let mapleader = ,\nlet mapleader = \"ab\"\nlet mapleader = \"<a-x>\"\nlet g = 1\nlet mapleader = \"<leader>\"")
+        XCTAssertEqual(wrong.problems.map(\.line), [1, 2, 3, 4, 5])
+        XCTAssertEqual(wrong.leader, "<space>", "Space while no line says otherwise")
+    }
+
+    func testEveryLeaderIsTheLastLetsWhereverItIs() {
+        let map = VimMappings("map <leader>x removeTab\nunmap <Leader>t\nlet mapleader = \",\"").applied(to: VimCommand.defaults)
+        XCTAssertEqual(map[",x"], .removeTab)
+        XCTAssertEqual(map[",s"], .spaceMenu, "the defaults' too")
+        XCTAssertEqual(map[",,"], .visitPreviousTab)
+        XCTAssertNil(map[",t"])
+        XCTAssertFalse(map.keys.contains { $0.contains("<leader>") || $0.hasPrefix("<space>") })
+        XCTAssertEqual(VimMappings("map <space>j scrollDown").problems, [])
+    }
+
+    func testMenuLettersKeepTheRowsOrder() {
+        XCTAssertEqual(VimMenu.labels(3), ["j", "f", "k"])
+        XCTAssertEqual(VimMenu.labels(10), VimMenu.letters)
+        XCTAssertEqual(VimMenu.labels(11), ["j", "f", "k", "d", "l", "s", "ö", "a", "h", "gj", "gf"])
+        XCTAssertEqual(VimMenu.labels(20).prefix(8), ["j", "f", "k", "d", "l", "s", "ö", "a"])
+        for count in [11, 25, 99, 100, 101, 250] {
+            let labels = VimMenu.labels(count)
+            XCTAssertEqual(labels.count, count)
+            XCTAssertEqual(Set(labels).count, count, "none twice, \(count)")
+            for label in labels {
+                XCTAssertFalse(labels.contains { $0 != label && $0.hasPrefix(label) }, "\(label) begins no other, \(count)")
+            }
+        }
+        XCTAssertTrue(VimMenu.labels(100).allSatisfy { $0.count == 2 })
+        XCTAssertTrue(VimMenu.labels(101).contains { $0.count == 3 })
+    }
+
+    func testTheLeaderWaitsAndShowsWhatCanFollow() {
+        let browser = browser()
+        defer { browser.closeAll() }
+        XCTAssertTrue(browser.vim.take(key(" ", code: 49), typing: false))
+        XCTAssertEqual(browser.vim.pending, "<space>")
+        XCTAssertFalse(browser.vim.showsNext, "not at once")
+        XCTAssertTrue(browser.vim.take(key(" ", code: 49, repeating: true), typing: false))
+        XCTAssertEqual(browser.vim.pending, "<space>", "held, the leader once, not <leader><leader>")
+        RunLoop.main.run(until: Date().addingTimeInterval(1.3))
+        XCTAssertTrue(browser.vim.showsNext)
+        XCTAssertEqual(browser.vim.pending, "<space>", "and it doesn't run out, as g does")
+        let next = VimKeys.next(after: "<space>", in: browser.vim.map)
+        XCTAssertEqual(next.map(\.keys), ["s", "t", "<space>"])
+        XCTAssertEqual(VimKeys.shown("<space><space>"), "␣␣")
+        XCTAssertTrue(browser.vim.take(key("\u{1b}", code: 53), typing: false))
+        XCTAssertEqual(browser.vim.pending, "")
+        XCTAssertFalse(browser.vim.showsNext)
+    }
+
+    func testSpacePressesARowOnlyWhileItIsntTheLeader() {
+        let browser = browser()
+        let prefs = browser.prefs
+        let saved = prefs.vimMappings
+        defer {
+            prefs.vimMappings = saved
+            browser.closeAll()
+        }
+        let list = VimList()
+        list.tab = browser.activeID
+        list.rows = { ["a", "b"] }
+        var activated: [String] = []
+        list.activate = { activated.append($0); return true }
+        browser.vim.register(list)
+        _ = browser.vim.take(key("j", code: 38), typing: false)
+        _ = browser.vim.take(key(" ", code: 49), typing: false)
+        XCTAssertEqual(activated, [], "Space is the leader")
+        _ = browser.vim.take(key("\u{1b}", code: 53), typing: false)
+        XCTAssertTrue(browser.vim.take(key("\r", code: 36), typing: false))
+        XCTAssertEqual(activated, ["a"], "Return presses")
+        prefs.vimMappings = "let mapleader = \",\""
+        XCTAssertTrue(browser.vim.take(key(" ", code: 49), typing: false))
+        XCTAssertEqual(activated, ["a", "a"], "another leader: Space presses again")
+    }
+
+    func testTheSpacesMenuThenTheTabsOfTheOnePicked() {
+        withSpaces { browser, a, b, inB in
+            type(" s", browser)
+            let spaces = browser.vim.menu
+            XCTAssertEqual(spaces?.kind, .spaces)
+            XCTAssertEqual(spaces?.rows.map(\.label), ["j", "f"])
+            XCTAssertEqual(spaces?.rows.map(\.id), [a, b])
+            XCTAssertEqual(spaces?.rows.first { $0.current }?.id, a)
+            type("f", browser)
+            XCTAssertEqual(browser.spaceID, b, "the space at once")
+            let tabs = browser.vim.menu
+            XCTAssertEqual(tabs?.kind, .tabs)
+            XCTAssertEqual(tabs?.title, "B")
+            XCTAssertEqual(tabs?.rows.map(\.id), VimKeys.tabOrder(browser).map(\.id))
+            XCTAssertTrue(tabs?.rows.contains { $0.id == inB.id } == true)
+            // ⌫ with nothing typed: the spaces again, B now the one on screen.
+            XCTAssertTrue(browser.vim.take(key("\u{7f}", code: 51), typing: false))
+            XCTAssertEqual(browser.vim.menu?.kind, .spaces)
+            XCTAssertEqual(browser.vim.menu?.rows.first { $0.current }?.id, b)
+            type("j", browser)
+            XCTAssertEqual(browser.spaceID, a)
+            let order = VimKeys.tabOrder(browser)
+            XCTAssertEqual(browser.vim.menu?.rows.map(\.label), VimMenu.labels(order.count))
+            type("k", browser)
+            XCTAssertNil(browser.vim.menu, "a tab picked puts it away")
+            XCTAssertEqual(browser.activeID, order[2].id)
+            type(" t", browser)
+            XCTAssertEqual(browser.vim.menu?.kind, .tabs)
+            XCTAssertEqual(browser.vim.menu?.title, "A")
+            XCTAssertTrue(browser.vim.take(key("x", code: 7), typing: false), "a letter no row has: nothing")
+            XCTAssertEqual(browser.tabs.count, order.count)
+            XCTAssertTrue(browser.vim.take(key("\u{1b}", code: 53), typing: false))
+            XCTAssertNil(browser.vim.menu)
+            type(" s", browser)
+            XCTAssertFalse(browser.vim.take(key("w", code: 13, flags: .command), typing: false), "⌘ keys go on")
+            XCTAssertNil(browser.vim.menu)
+        }
+    }
+
+    func testTheLeaderTwiceIsTheTabBefore() {
+        withSpaces { browser, a, b, inB in
+            let prefs = browser.prefs
+            let on = prefs.vimKeys
+            defer { prefs.vimKeys = on }
+            prefs.vimKeys = true
+            // Made as the window draws its layer, with Vim keys on.
+            _ = browser.vim
+            let order = VimKeys.tabOrder(browser)
+            browser.select(order[0]); arrive()
+            browser.select(order[1]); arrive()
+            type("  ", browser); arrive()
+            XCTAssertEqual(browser.activeID, order[0].id)
+            type("  ", browser); arrive()
+            XCTAssertEqual(browser.activeID, order[1].id, "and back")
+            browser.switchSpace(to: b); arrive()
+            XCTAssertEqual(browser.activeID, inB.id)
+            type("  ", browser); arrive()
+            XCTAssertEqual(browser.spaceID, a, "the tab before was another space's")
+            XCTAssertEqual(browser.activeID, order[1].id)
+        }
     }
 
     func testOffUntilTurnedOn() {

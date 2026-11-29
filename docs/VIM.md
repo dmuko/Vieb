@@ -201,7 +201,7 @@ mikä näkymä on päällimmäisenä, tässä järjestyksessä: dialogi/sheet �
 
 | Näkymä | Näppäimet |
 |---|---|
-| **Asetukset** | `j/k` rivi, `h/l` osio, `gg/G`, `/` hakukenttä (nykyinen ⌘F), `<cr>`/`<space>` vaihtaa kytkimen tai avaa valinnan, `Esc` poistaa valinnan. Vim-tilassa hakukenttä ei ota näppäimiä avattaessa; Return hakukentässä palauttaa näppäimet ensimmäiseen löydettyyn riviin. Advanced-taitos on oma rivinsä. Usean rivin asetuksessa jokainen rivi on oma rivinsä. |
+| **Asetukset** | `j/k` rivi, `h/l` osio, `gg/G`, `/` hakukenttä (nykyinen ⌘F), `<cr>`/`<space>` (`<space>` vain, kun se ei ole leader, kohta 11.2) vaihtaa kytkimen tai avaa valinnan, `Esc` poistaa valinnan. Vim-tilassa hakukenttä ei ota näppäimiä avattaessa; Return hakukentässä palauttaa näppäimet ensimmäiseen löydettyyn riviin. Advanced-taitos on oma rivinsä. Usean rivin asetuksessa jokainen rivi on oma rivinsä. |
 | **Historia, lataukset, kirjanmerkit** | `j/k`, `u` viisi riviä ylös, `gg/G`, `/` haku, `<cr>` avaa tässä välilehdessä, `O` avaa uuteen välilehteen, `yy` kopioi osoitteen, `dd` poistaa (kirjanmerkkikansio, jossa on jotain, kysyy ensin), `h/l` sulkee/avaa kansion tai siirtyy kansioon ja sieltä ulos (kirjanmerkit). Listoissa, joista voi poistaa, `d` on `dd`:n alku eikä enää puoli sivua. Latauksissa `<cr>` avaa tiedoston (käynnissä oleva tauotetaan, jatketaan tai yritetään uudelleen), `O` näyttää sen Finderissa, `dd` poistaa listalta (tiedosto jää) tai peruu käynnissä olevan. Vim-tilassa hakukenttä ei ota näppäimiä avattaessa. |
 | **Välilehtilista** (sivupalkki tai ylärivi) | `gs` siirtää näppäimet listaan (sivun välilehti korostettuna, tilamerkissä `-- TABS --`, piilotettu sivupalkki liukuu esiin), sitten `j/k` (ylärivissä myös `h/l`), `gg/G` päihin, `<cr>`/`<space>` valitsee, `x` tai `dd` sulkee, `p` kiinnittää/irrottaa, `yy` kopioi osoitteen, `Esc` palaa sivulle. Sivupalkissa `h`/`l` vaihtavat spacen, ja korostus siirtyy uuden spacen etualan välilehteen (kohta 10). Muu näppäin poistuu listasta ja toimii tavalliseen tapaan. Järjestys on piirtojärjestys: sivupalkissa kiinnitysruudut, kiinnitysrivit (taitetun kansion sisältö pois), ryhmät ja muut (`VimKeys.tabOrder`). |
 | **⌘K ja osoitekenttä** | ⌃J/⌃K/⌃N/⌃P → `browser.walk(±1)`, kirjaimet kirjoittuvat normaalisti |
@@ -242,6 +242,9 @@ sellaisinaan.
 | `gs` | *(oma)* focusTabList | välilehtilistan fokus (`VimKeys.tabCursor`) |
 | `p` (vain listassa) | togglePinTab | kiinnittää tai irrottaa listassa korostetun välilehden |
 | `gn` `gp` | *(oma)* nextSpace / previousSpace | `browser.stepSpace(±1)` (kohta 10) |
+| `<leader>s` | *(oma)* spaceMenu | spacet ja niiden tabit kirjainten takana (kohta 11) |
+| `<leader>t` | *(oma)* tabMenu | tämän spacen tabit (kohta 11) |
+| `<leader><leader>` | visitPreviousTab | edellinen välilehti, toisessakin spacessa (kohta 11) |
 
 **Avaaminen**
 
@@ -279,7 +282,7 @@ Settings › Keyboard & Mouse, uusi ryhmä **Vim keys**:
 - **Show all keys** – avaa `?`-ohjeen
 
 Kartoitukset (`VimMappings`, `Preferences.vimMappings`, avain `vim.maps`)
-luetaan kirjoitettaessa: jokainen rivi muuttaa edellisten päälle
+luetaan kirjoitettaessa. `let mapleader = ","` vaihtaa leaderin (kohta 11.7): jokainen rivi muuttaa edellisten päälle
 (`unmapAll` tyhjentää kaiken siihen asti), ymmärtämätön rivi näkyy kentän
 alla numeroineen ja muut rivit pätevät silti. Komennon nimi luetaan myös
 väärillä isoilla kirjaimilla. Vimiumin optiot (`count=3`), `<a-…>` ja
@@ -337,6 +340,7 @@ toimivaksi kytkin pois päältä.
 | 7 | Välilehdet ja popoverit | `gs`, välilehtilista, ⌃Tab-vaihdin, sivustokortti, latauskelluke, dialogit |
 | 8 | Kartoitukset | `map`/`unmap`-kenttä, Vimium-nimet |
 | 9 | Spacet | `gn`/`gp`, `h`/`l` välilehtilistassa (kohta 10) |
+| 10 | Leader | `<leader>`, which-key-vihje, `<leader> s` ja `<leader> t` -valikot, `<leader><leader>` (kohta 11) |
 
 ## 10. Spacet (vaihe 9)
 
@@ -438,3 +442,223 @@ tarkoittavat sivupalkissa spacen vaihtoa, joten `unmap h` vie myös listan
 2. **`gn`/`gp`** ovat oletusnäppäimet. `g]`/`g[` ja `]s`/`[s` hylättiin,
    koska `[` ja `]` vaativat suomalaisella näppäimistöllä ⌥:n.
 3. **`g1`–`g9`** (suoraan tiettyyn spaceen) jätetään pois. Siihen riittää ⌃1–⌃9.
+
+## 11. Leader (vaihe 10)
+
+Tila: **toteutettu** · 2026-11-29 · haara `vim-leader` ·
+haastattelun päätökset kohdassa 11.8
+
+Vimin tapaan yksi näppäin, leader, aloittaa omat sarjansa. Oletus on
+Space. Ensimmäiset komennot vaihtavat spacea ja välilehteä valikosta,
+jossa jokainen rivi on yhden tai kahden kotirivin kirjaimen takana:
+
+```
+<leader> s      spacet paneeliin
+   j            space "Work" vaihtuu (liukuen), paneeliin sen tabit
+   f            tabi "Linear" valitaan, paneeli sulkeutuu
+```
+
+### 11.1 Komennot
+
+| Näppäin | Komento | Toteutus |
+|---|---|---|
+| `<leader>s` | *(oma)* spaceMenu | spacevalikko (11.3) |
+| `<leader>t` | *(oma)* tabMenu | tämän spacen tabivalikko (11.3) |
+| `<leader><leader>` | visitPreviousTab | edellinen välilehti, toisessakin spacessa (11.5) |
+
+- `visitPreviousTab` on Vimiumin nimi (siellä `^`, joka on suomalaisella
+  näppäimistöllä kuollut näppäin, joten sitä ei oteta oletukseksi).
+  `spaceMenu` ja `tabMenu` ovat Searchin omia kuten `focusTabList`.
+- Ohjeessa (`?`) komennot ovat Tabs-ryhmässä. Leader kirjoitetaan
+  ohjeeseen sellaisena kuin se on: Space `␣`:nä (`␣s`, `␣␣`), pilkku `,s`.
+- Kun spacet ovat pois (`prefs.usesSpaces`), `<leader>s` avaa suoraan
+  tabivalikon, koska spaceja on yksi.
+
+### 11.2 Leader-näppäin
+
+- **Space luetaan nyt Vim-näppäimenä.** `VimKeys.name(of:)` palauttaa
+  Spacelle (keyCode 49, ei muuntimia) nimen `<space>`. Kun `<space>` ei
+  aloita mitään kartoitusta, `feed` palauttaa `.pass` ja Space vierittää
+  sivua kuten ennen. Jos leaderiksi vaihdetaan esim. `,`, Space toimii
+  kaikkialla niin kuin nyt.
+- **Leader voittaa kaikkialla NORMALissa**: verkkosivuilla, Asetuksissa,
+  Historiassa, Latauksissa, Kirjanmerkeissä ja `gs`-välilehtilistassa.
+  Listoissa ja `gs`:ssä Space ei enää paina riviä, jos `<space>` aloittaa
+  jonkin kartoituksen; Return painaa kuten ennenkin. Tarkistus tehdään
+  kartasta (`map.keys.contains { $0.hasPrefix("<space>") }`), joten
+  `unmap`-rivit palauttavat Spacen rivien painajaksi.
+- Kentässä (TYPING), `i`-tilassa, vihjeiden aikana ja dialogeissa
+  (`VimDialog`) Space on ennallaan.
+- **Leader ei vanhene.** Sarjan 1 sekunnin aikakatkaisu (`expire()`) ei
+  koske sarjaa, joka alkaa leaderilla: se odottaa seuraavaa näppäintä tai
+  Esciä. Pidetyn leaderin toistot (`isARepeat`) syödään.
+- Tilamerkissä kesken oleva leader näkyy kuten `g`: `␣`.
+
+### 11.3 Valikot
+
+Valikko on uusi tila `VimKeys.menu: VimMenu?` (`@Published`) samaan tapaan
+kuin `hinting`. Kun valikko on auki, kaikki näppäimet ovat sen:
+
+| Näppäin | Spacevalikossa | Tabivalikossa |
+|---|---|---|
+| merkin kirjain | vaihtaa spaceen ja avaa sen tabit | valitsee tabin ja sulkee valikon |
+| kaksikirjaimisen merkin 1. kirjain | rajaa rivit, joiden merkki alkaa sillä | sama |
+| `⌫` | poistaa kirjoitetun kirjaimen | kirjaimen, tai tyhjänä takaisin spacevalikkoon (space ei vaihdu takaisin) |
+| `<cr>` | nykyisen spacen tabit | sulkee valikon |
+| `<esc>` | sulkee valikon | sulkee valikon; space on jo vaihtunut, joten olet sen etualan välilehdessä |
+| ⌘-yhdistelmä | sulkee valikon ja menee eteenpäin | sama |
+| muu | ei mitään | ei mitään |
+
+**Spacevalikko** listaa `everySpace`n samassa järjestyksessä kuin `gn`/`gp`
+ja ⌃1–⌃9. Kun profiilit ovat samassa ikkunassa, profiilin nimi on pienenä
+otsikkona ryhmänsä yllä. Rivillä on merkki, spacen ikoni sen värissä
+(`Space.symbol`, `tint`), nimi ja välilehtien määrä. Nykyinen space on
+korostettu. Nykyisen spacen kirjain avaa suoraan sen tabit.
+
+**Spacen valinta vaihtaa spacen heti** (`browser.goToSpace`, joka liukuu
+kuten ⌃1–⌃9; toisen profiilin space menee `switchSpace(to:)`n ja
+`Browsers.join`in kautta). Paneeli vaihtuu saman tien tabivalikoksi, jonka
+rivit täyttyvät, kun space on laskeutunut. Toteutus käyttää samaa
+`browser.$spaceID`-tilausta kuin `relight()`. Liu'un aikana painetut
+kirjaimet odottavat `typed`issä ja suodatetaan, kun rivit tulevat, kuten
+vihjeissä ennen piirtoa. Kun profiilin raja ylittyy, valikko siirtyy uuden
+ikkunan `VimKeys`ille samalla tavalla kuin `stepSpace` siirtää `gs`-listan.
+
+**Tabivalikko** listaa spacen välilehdet `VimKeys.tabOrder`in järjestyksessä,
+eli kuten `gs`-lista ja sivupalkki: kiinnitysruudut, kiinnitysrivit
+(taitetun kansion sisältö pois), ryhmät ja muut. Jaettu näkymä on yksi
+rivi parin ensimmäisen sivun mukaan. Rivillä on merkki, favicon ja otsikko.
+Etualan välilehti on korostettu. Valinta on `browser.select(tab)`.
+Tyhjässä spacessa paneeli näyttää "No tabs", ja Esc sulkee sen.
+
+### 11.4 Merkit
+
+Kirjaimet ovat oletuksena `jfkdlsöahg`: ensin etusormet, sitten keski-,
+nimettömät ja pikkusormet, lopuksi g ja h. Ensimmäinen rivi on aina `j`.
+
+Vihjeiden `VimKeys.labels` järjestää merkit aakkosiin, joten valikoille
+tehdään oma `VimMenu.labels(count:letters:)`, joka pitää järjestyksen:
+
+- Enintään 10 riviä: jokainen saa yhden kirjaimen järjestyksessä.
+- Yli 10 riviä: niin monta ensimmäistä riviä kuin mahdollista saa yhden
+  kirjaimen, ja loput kirjaimet toimivat kaksikirjaimisten merkkien alkuina
+  (`g` → `gj gf gk …`). 11 riville se tarkoittaa yhdeksää yksikirjaimista
+  ja kahta merkkiä `gj gf`. Merkit pysyvät prefiksivapaina. Kahdella
+  kirjaimella mahtuu 100 riviä, ja sen yli sama toistuu kolmella.
+- Kun ensimmäinen kirjain on kirjoitettu, rivit, joihin se ei sovi,
+  himmenevät, ja merkin kirjoitettu osa näkyy himmeämpänä.
+
+`ö` luetaan merkkinä `event.characters`ista kuten muutkin.
+
+### 11.5 Edellinen välilehti (`<leader><leader>`)
+
+`VimKeys` muistaa kaksi viimeistä etualan välilehteä spaceineen, eli parit
+(space, tab). Ne päivitetään, kun `browser.$activeID` tai `$spaceID`
+vaihtuu ja liuku on laskeutunut. Toinen pari on kohde:
+
+- Sama space: `browser.select(tab)`.
+- Toinen space: `goToSpace` ja laskeuduttua `select(tab)`.
+- Suljettu välilehti tai poistettu space: ei mitään, ja
+  `browser.announce("No previous tab")`.
+
+⌃Tab-vaihtimen `recentIDs` ei kelpaa, koska se on olemassa vain, kun
+vaihdin on käytössä, ja se on spacekohtainen.
+
+### 11.6 Which-key-vihje
+
+Kun sarja alkaa leaderilla ja seuraavaa näppäintä ei tule 0,4 sekunnissa,
+paneeliin tulevat jatkot: kaikki kartan avaimet, jotka alkavat
+kirjoitetulla (`s  Spaces`, `t  Tabs in this space`, `␣  Previous tab`,
+käyttäjän omat `<leader>`-kartoitukset komentonsa `title`lla). Kun
+vihjeen aikana painetaan valikon avaava näppäin, sama paneeli vaihtuu
+valikoksi. Nopea `␣ s` ei välähdä vihjettä ollenkaan.
+
+`g`-sarjoille vihjettä ei tehdä tässä vaiheessa. Sama mekanismi sopii
+niille myöhemmin.
+
+### 11.7 Kartoitukset
+
+Leader asetetaan kartoituskenttään Vimin rivillä:
+
+```
+let mapleader = ","
+let mapleader = "<space>"
+let mapleader = " "
+map <leader>x removeTab
+map <leader>b Vomnibar.activateBookmarks
+unmap <leader><leader>
+```
+
+- `VimMappings.Change` saa tapauksen `.leader(String)`. Hyväksytään yksi
+  merkki, `<space>` tai `<c-x>`. ⌥- ja ⌘-näppäimet ja `<esc>` ovat virheitä
+  kuten nyt. Lainausmerkit vaaditaan kuten Vimissä.
+- `check()` hyväksyy uudet nimet `<leader>` ja `<space>`.
+- `applied(to:)` korvaa `<leader>`in leaderilla, mukaan lukien oletukset
+  (`<leader>s` → `<space>s`). Kartan avaimet ovat jo merkkijonoja, ja
+  `VimSequence.feed` vertaa prefiksejä merkkijonoina, joten `<space>` +
+  `s` toimii ilman muutoksia sarjaan.
+- **Poikkeama Vimistä:** Vimissä `mapleader` vaikuttaa vain sen jälkeen
+  tuleviin riveihin. Tässä viimeinen `let mapleader` pätee kaikkiin
+  `<leader>`-avaimiin, myös oletuksiin ja aiempiin riveihin. Näin rivien
+  järjestyksellä ei ole väliä, eikä oletusten leader jää vanhaksi.
+- Kartoituskentän paikkamerkkiin lisätään rivi `let mapleader = ","`.
+  `SettingsIndex`in sanoihin tulevat "leader" ja "which-key".
+
+### 11.8 Haastattelun päätökset
+
+| Kysymys | Päätös |
+|---|---|
+| Valikon ulkoasu | which-key-paneeli sivun alareunassa keskellä. Toimii samoin sivupalkin, ylärivin ja taitetun sivupalkin kanssa. |
+| Spacen ristiriidat | Leader voittaa kaikkialla NORMALissa. Listoissa riviä painetaan Returnilla, ja Spacen sivuvieritys menetetään (`d`/`u` jäävät). |
+| Merkit | Vahvimmat sormet ensin: `jfkdlsöahg` |
+| Spacen valinta | Space vaihtuu heti, ja tabit tulevat perään. Esc jättää uuden spacen etualan välilehteen. |
+| Pitkä lista | Kaksikirjaimiset merkit |
+| Lisäkomennot v1:ssä | `<leader>t`, `<leader><leader>`, which-key-vihje ja `map <leader>…` |
+| Leaderin asetus | Kartoitusrivi `let mapleader = "…"`, oletus `<space>`. Ei omaa asetusriviä. |
+| Tabilistan sisältö | Kuten `gs`-lista (`tabOrder`) |
+| Profiilit samassa ikkunassa | Kaikkien profiilien spacet profiilin mukaan ryhmiteltynä |
+| Ajoitus | Vihje 0,4 s:n kuluttua, leader ei vanhene. Avatut valikot odottavat aina. |
+
+### 11.9 Muutokset
+
+- **`VimMenu.swift`** (uusi): `VimMenu` (tila: laji `.spaces` / `.tabs(UUID)`,
+  rivit, merkit, `typed`), `labels(count:letters:)`, paneelin SwiftUI-näkymä
+  ja which-key-vihjeen näkymä.
+- **`Vim.swift`**: `<space>` nimissä, kolme komentoa (`VimCommand`, oletukset,
+  `title`, ryhmä), leaderin aikakatkaisun ohitus, Spacen painalluksen ehto
+  listoissa ja `tabKey`ssä, valikon näppäimet `take()`ssa ennen
+  `inserting`-tarkistusta (vihjeiden tapaan), edellisen välilehden muisti,
+  `VimLayer` piirtää paneelin.
+- **`VimMappings`** (Vim.swift): `let mapleader`, `<leader>` ja `<space>`.
+- **`SettingsIndex.swift`**: hakusanat.
+- `docs/VIM.md` kohdat 5 ja 6, `CHANGELOG.md` Unreleased.
+
+### 11.10 Testit
+
+- **VimTests**: `name(of:)` antaa Spacelle `<space>`. Ilman leader-kartoitusta
+  Space menee `.pass`ina. `let mapleader` -rivit (`","`, `"<space>"`, `" "`)
+  ja virheet (`"<a-x>"`, ei lainausmerkkejä). `<leader>` vaihtuu oletuksissa
+  ja omissa riveissä, viimeinen `let mapleader` voittaa. `<space>s` →
+  `spaceMenu` ilman aikakatkaisua. `labels`: järjestys `j f k …`, 11 riviä →
+  9 + `gj gf`, 100 riviä kahdella kirjaimella, prefiksivapaus.
+- **VimTests** lisäksi: leader odottaa yli sekunnin ja näyttää jatkot,
+  pidetty leader ei ole `<leader><leader>`, Space ei paina listan riviä
+  leaderina mutta painaa, kun leader on `,`. Spacevalikko → tabivalikko →
+  ⌫ takaisin → tabin valinta, `␣t`, ⌘ sulkee. `␣␣` samassa spacessa ja
+  toisesta spacesta takaisin.
+- **vim_keys.py** (kaksi spacea, bench `spaces`/`space`): Space on leader ja
+  jatkot näkyvät. `␣s` listaa spacet (`j`, `f`), `f` vaihtaa spacen ja
+  listaa sen tabit, `j` valitsee tabin. `␣t` ja Esc. `␣␣` palaa edelliseen
+  välilehteen toisessa spacessa. `let mapleader = ","`: Space menee sivulle
+  ja `,s` avaa valikon.
+
+### 11.11 Avoimet kysymykset
+
+1. **Merkkien vaihto.** v1:ssä `jfkdlsöahg` on kiinteä. Jos sitä halutaan
+   muuttaa, luontevin on toinen `let`-rivi (`let menukeys = "…"`)
+   kartoituskentässä.
+2. **Spacen vieritys verkkosivuilla** menetetään oletuksena. Jos se
+   puuttuu, `map <s-space> scrollPageDown` vaatisi `<s-…>`-nimet, joita
+   kartoitukset eivät nyt tunne.
+3. **Sivujen oma Space** (esim. YouTuben tauko) toimii enää vain
+   `i`-tilassa, kuten muutkin Vimin näppäimet (kohta 8.5).
