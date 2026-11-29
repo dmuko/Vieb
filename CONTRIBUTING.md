@@ -1,5 +1,9 @@
 # Contributing
 
+This is Wim's repository, a fork of [Search](https://github.com/driceroland/Search) that stays a fork (see [FORK.md](FORK.md)). Pull requests here go into Wim, against `main` of [dmuko/Wim](https://github.com/dmuko/Wim), never upstream. A fix for Search itself, with nothing of Wim in it, belongs in a pull request to Search. What a pull request adds to Wim gets its line in [WIM-CHANGELOG.md](WIM-CHANGELOG.md); [CHANGELOG.md](CHANGELOG.md) stays Search's.
+
+The rest of this file is Search's, and holds for Wim too.
+
 This is a small, mostly-solo project, reviewed the same way it's written. Contributions are welcome, but a few things make one land faster.
 
 ## Before writing code
@@ -38,7 +42,7 @@ Fixes and things every browser is expected to do (Tab moving between a form's fi
 
 ## Review
 
-Pull requests are reviewed by Drice, usually with Claude Code doing a first pass on the diff before a human look. That means a review can be fast even when nobody's watching the repo in real time, but it isn't a guarantee of a same-day answer — this isn't anyone's full-time job. Pinging a stale PR after a couple of weeks is completely fine.
+Wim's pull requests are reviewed by its maintainer (Search's by Drice), usually with Claude Code doing a first pass on the diff before a human look. That means a review can be fast even when nobody's watching the repo in real time, but it isn't a guarantee of a same-day answer — this isn't anyone's full-time job. Pinging a stale PR after a couple of weeks is completely fine.
 
 ## Reporting a bug
 
