@@ -3,7 +3,7 @@
 
 Needs the network (the Chrome Web Store). Build first (`./build.sh`), then
 `python3 Tests/extension_update_held.py`. Like extension_store_update.py it
-runs a copy of build/Search.app under a bundle id of its own, hidden, in a
+runs a copy of build/Wim.app under a bundle id of its own, hidden, in a
 world of its own; everything is removed afterwards. Nothing is signed into.
 
 Bitwarden is installed from the store; Search is quit, its version is set
@@ -31,15 +31,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import split_view as sv  # noqa: E402
 
 sv.use("extension-update-held")
-BUNDLE = "com.officecommun.search.updateheld"
+BUNDLE = "com.dmuko.wim.updateheld"
 BW = "nngceckbapebfimnlniiiahkandclblb"
 OLD = "2026.10.2"
 work = Path(tempfile.mkdtemp(prefix="search-updateheld-"))
 
 
 def probe_copy():
-    app = work / "Search.app"
-    shutil.copytree(Path(sv.ROOT, "build", "Search.app"), app, symlinks=True)
+    app = work / "Wim.app"
+    shutil.copytree(Path(sv.ROOT, "build", "Wim.app"), app, symlinks=True)
     subprocess.run(["/usr/libexec/PlistBuddy", "-c", f"Set :CFBundleIdentifier {BUNDLE}", str(app / "Contents/Info.plist")], check=True)
     (app / "Contents/embedded.provisionprofile").unlink(missing_ok=True)
     subprocess.run(["codesign", "-f", "-s", "-", "--entitlements", str(Path(sv.ROOT, "Search.entitlements")), "--deep", str(app)],

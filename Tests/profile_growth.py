@@ -3,7 +3,7 @@
 
 Build first (`./build.sh`), then
 `python3 Tests/profile_growth.py [--rounds R] [--history N] [--bookmarks N] [--spaces N] [--out FILE]`
-GROWTH_APP=/path/to/Search.app measures another build (a copy kept for before/after).
+GROWTH_APP=/path/to/Wim.app measures another build (a copy kept for before/after).
 
 Two worlds one after the other, interleaved over the rounds: `empty` (a few
 tabs, nothing else) and `large` (the same tabs, N history places (10,000 by

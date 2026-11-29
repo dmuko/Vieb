@@ -30,15 +30,15 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BUILT = ROOT / "build" / "Search.app"
+BUILT = ROOT / "build" / "Wim.app"
 HOME = os.path.expanduser("~")
-ID = "com.officecommun.search.textcheck"
+ID = "com.dmuko.wim.textcheck"
 W = f"tr-{hashlib.sha1(str(ROOT).encode()).hexdigest()[:8]}"
-SUPPORT = f"{HOME}/Library/Application Support/Search ({W})"
-SUITE = f"com.officecommun.search.test.{W}"
+SUPPORT = f"{HOME}/Library/Application Support/Wim ({W})"
+SUITE = f"com.dmuko.wim.test.{W}"
 SOCK = f"{SUPPORT}/bench.sock"
-COPY = Path(tempfile.mkdtemp(prefix="tr-probe-")) / "Search.app"
-EXE = str(COPY / "Contents" / "MacOS" / "Search")
+COPY = Path(tempfile.mkdtemp(prefix="tr-probe-")) / "Wim.app"
+EXE = str(COPY / "Contents" / "MacOS" / "Wim")
 
 PAGE = b"""<!doctype html><title>typing</title>
 <input id=i autocomplete=off><textarea id=t></textarea>"""

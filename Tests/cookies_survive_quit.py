@@ -27,15 +27,15 @@ sv.use("cookies-quit")
 # a probe under Search's own bundle id gets a store made by identifier
 # instead (Store.websites). A copy under a bundle id of its own uses the
 # default store, as the real browser does, so both are tried.
-BUNDLE = "com.officecommun.search.cookiesquit"
+BUNDLE = "com.dmuko.wim.cookiesquit"
 HOME = str(Path.home())
 work = Path(tempfile.mkdtemp(prefix="search-cookiesquit-"))
 
 
 def own_copy():
-    app = work / "Search.app"
+    app = work / "Wim.app"
     shutil.rmtree(app, ignore_errors=True)
-    shutil.copytree(Path(sv.ROOT, "build", "Search.app"), app, symlinks=True)
+    shutil.copytree(Path(sv.ROOT, "build", "Wim.app"), app, symlinks=True)
     subprocess.run(["/usr/libexec/PlistBuddy", "-c", f"Set :CFBundleIdentifier {BUNDLE}", str(app / "Contents/Info.plist")], check=True)
     (app / "Contents/embedded.provisionprofile").unlink(missing_ok=True)
     subprocess.run(["codesign", "-f", "-s", "-", "--entitlements", str(Path(sv.ROOT, "Search.entitlements")), "--deep", str(app)],

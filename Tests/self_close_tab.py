@@ -110,5 +110,5 @@ def main():
 
 if __name__ == "__main__":
     if sys.platform != "darwin" or not Path(sv.APP).exists():
-        sys.exit("Tests/self_close_tab.py requires macOS and a built Search.app")
+        sys.exit("Tests/self_close_tab.py requires macOS and a built Wim.app")
     sys.exit(main())

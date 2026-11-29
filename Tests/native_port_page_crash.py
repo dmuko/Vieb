@@ -5,7 +5,7 @@ app closed a fifth of a second in, "this page kept crashing", and Search's
 log said nothing), in a hidden probe.
 
 Build first (`./build.sh debug`), then `python3 Tests/native_port_page_crash.py`.
-It runs a copy of build/Search.app under a bundle id of its own, in a world
+It runs a copy of build/Wim.app under a bundle id of its own, in a world
 of its own with split_view.py's harness, started hidden; the copy, its
 WebKit folders and the world are removed afterwards.
 
@@ -32,8 +32,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import split_view as sv  # noqa: E402
 
 sv.use("native-port-page-crash")
-BUNDLE = "com.officecommun.search.nativeportpagecrash"
-HOST = "com.officecommun.search.probe.echo"
+BUNDLE = "com.dmuko.wim.nativeportpagecrash"
+HOST = "com.dmuko.wim.probe.echo"
 work = Path(tempfile.mkdtemp(prefix="search-nativeportpagecrash-"))
 log = work / "host.log"
 
@@ -84,9 +84,9 @@ chrome.runtime.onMessage.addListener((m, s, reply) => {{
 
 
 def probe_copy():
-    """build/Search.app under a bundle id of its own, signed ad hoc."""
-    app = work / "Search.app"
-    shutil.copytree(Path(sv.ROOT, "build", "Search.app"), app, symlinks=True)
+    """build/Wim.app under a bundle id of its own, signed ad hoc."""
+    app = work / "Wim.app"
+    shutil.copytree(Path(sv.ROOT, "build", "Wim.app"), app, symlinks=True)
     subprocess.run(["/usr/libexec/PlistBuddy", "-c", f"Set :CFBundleIdentifier {BUNDLE}", str(app / "Contents/Info.plist")], check=True)
     (app / "Contents/embedded.provisionprofile").unlink(missing_ok=True)
     subprocess.run(["codesign", "-f", "-s", "-", "--entitlements", str(Path(sv.ROOT, "Search.entitlements")), "--deep", str(app)],
@@ -183,7 +183,7 @@ def main():
         t.ok("the worker's host is stopped within a second", bool(ended) and ended[0]["t"] - crashed < 1, notes())
         app = ",".join(sorted(sv.started))
         said = subprocess.run(["/usr/bin/log", "show", "--start", since, "--style", "compact", "--predicate",
-                               f'subsystem == "com.officecommun.search" AND category == "ExtensionNative" AND processID IN {{{app}}}'],
+                               f'subsystem == "com.dmuko.wim" AND category == "ExtensionNative" AND processID IN {{{app}}}'],
                               capture_output=True, text=True).stdout
         lines = [l for l in said.splitlines() if "ExtensionNative" in l]
         t.ok("the log says the extension's process ended", any("An extension's process ended (crash" in l for l in lines), lines)

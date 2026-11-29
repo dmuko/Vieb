@@ -326,7 +326,7 @@ haku löytää ne. Lisäksi CHANGELOG-rivi kohtaan Unreleased.
 
 ## 9. Vaiheet
 
-Jokainen vaihe on oma PR `dmuko/Vieb`iin, ja jokainen jättää sovelluksen
+Jokainen vaihe on oma PR `dmuko/Wim`iin, ja jokainen jättää sovelluksen
 toimivaksi kytkin pois päältä.
 
 | # | PR | Sisältö |

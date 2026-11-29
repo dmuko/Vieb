@@ -24,7 +24,7 @@ sv.use("sync-default")
 t = sv.T()
 def state(**extra): return sv.cmd({"do": "icloud", **extra})
 def nothing_runs(s): return (s["on"], s["stored"], s["scheduled"], s["engine"], s["file"]) == (False, False, False, False, False)
-WAITS = ("Needs a build of Search signed for iCloud", "Off in a test run")
+WAITS = ("Needs a build of Wim signed for iCloud", "Off in a test run")
 try:
     # A new install: no line at all but the bench's.
     sv.setup()

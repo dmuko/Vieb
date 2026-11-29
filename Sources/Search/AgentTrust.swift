@@ -98,7 +98,7 @@ struct AgentLauncher: Equatable {
         guard signed else { return "\(called), which started it, isn't signed" }
         guard !adhoc, !team.isEmpty else { return "\(called), which started it, isn't signed by a named developer" }
         guard let expected = allowed[identifier], expected == team else {
-            return "it was started by \(called), which isn't an agent's own program Search knows"
+            return "it was started by \(called), which isn't an agent's own program Wim knows"
         }
         return nil
     }
@@ -107,7 +107,7 @@ struct AgentLauncher: Equatable {
 // MARK: - the signature
 
 enum AgentIdentity {
-    static let log = Logger(subsystem: "com.officecommun.search", category: "Agent")
+    static let log = Logger(subsystem: "com.dmuko.wim", category: "Agent")
 
     /// The audit token of the process at the other end of a Unix socket: the
     /// process that connected, as the kernel knows it (pid and its version).
@@ -269,7 +269,7 @@ struct KeychainVault: AgentVault {
     let account: String
 
     /// Search's own access group, named outright: the application identifier
-    /// this copy is signed with (TEAM.com.officecommun.search), from its own
+    /// this copy is signed with (TEAM.com.dmuko.wim), from its own
     /// entitlements. A copy without one has no group, and nowhere to keep this.
     static let group: String? = {
         guard let task = SecTaskCreateFromSelf(nil),
@@ -278,7 +278,7 @@ struct KeychainVault: AgentVault {
         return value as? String
     }()
 
-    static let agents = KeychainVault(service: "com.officecommun.search.agents.trusted",
+    static let agents = KeychainVault(service: "com.dmuko.wim.agents.trusted",
                                       account: Store.world.map { "trusted (\($0))" } ?? "trusted")
 
     private var query: [String: Any] {
@@ -382,7 +382,7 @@ final class AgentTrust: ObservableObject {
         guard next != remembered else { return }
         if !save(next) {
             remembered = next
-            AgentIdentity.log.error("a stopped agent's suspension couldn't be kept in the keychain; it holds until Search quits")
+            AgentIdentity.log.error("a stopped agent's suspension couldn't be kept in the keychain; it holds until Wim quits")
         }
     }
 

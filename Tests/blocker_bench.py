@@ -84,11 +84,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-APP = str(ROOT / "build" / "Search.app")
+APP = str(ROOT / "build" / "Wim.app")
 W = "blocker-bench"
 HOME = os.path.expanduser("~")
-SUPPORT = f"{HOME}/Library/Application Support/Search ({W})"
-SUITE = f"com.officecommun.search.test.{W}"
+SUPPORT = f"{HOME}/Library/Application Support/Wim ({W})"
+SUITE = f"com.dmuko.wim.test.{W}"
 SOCK = f"{SUPPORT}/bench.sock"
 UBOL = "ddkjiahejlhfcafbddmgiahcphecmpfh"
 EXT = f"{SUPPORT}/Extensions/{UBOL}"

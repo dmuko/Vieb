@@ -3,7 +3,7 @@
 
 Build first (`./build.sh debug`), then, hidden and under the probe lock:
 `lockf -t 900 /private/tmp/claude-501/search-probe.lock python3 Tests/extension_page_policy.py`.
-Same harness as extension_sandbox_pages.py: a copy of build/Search.app under
+Same harness as extension_sandbox_pages.py: a copy of build/Wim.app under
 a bundle id of its own, in a world of its own, started hidden; the copy, its
 WebKit folders and the world are removed afterwards.
 
@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import split_view as sv  # noqa: E402
 
 sv.use("sec-page-policy")
-BUNDLE = "com.officecommun.search.pagepolicy"
+BUNDLE = "com.dmuko.wim.pagepolicy"
 work = Path(tempfile.mkdtemp(prefix="search-page-policy-"))
 
 # The smallest WebAssembly module there is.
@@ -79,8 +79,8 @@ def package(name, policy=None, sandbox=False):
 
 
 def probe_copy():
-    app = work / "Search.app"
-    shutil.copytree(Path(sv.ROOT, "build", "Search.app"), app, symlinks=True)
+    app = work / "Wim.app"
+    shutil.copytree(Path(sv.ROOT, "build", "Wim.app"), app, symlinks=True)
     subprocess.run(["/usr/libexec/PlistBuddy", "-c", f"Set :CFBundleIdentifier {BUNDLE}", str(app / "Contents/Info.plist")], check=True)
     (app / "Contents/embedded.provisionprofile").unlink(missing_ok=True)
     subprocess.run(["codesign", "-f", "-s", "-", "--entitlements", str(Path(sv.ROOT, "Search.entitlements")), "--deep", str(app)],

@@ -553,8 +553,8 @@ struct LittleView: View {
                     .truncationMode(.head)
                 Spacer(minLength: 0)
                 if let keep {
-                    Pill("Open in Search", action: keep)
-                        .help("Open in Search   ⌘O")
+                    Pill("Open in Wim", action: keep)
+                        .help("Open in Wim   ⌘O")
                 } else {
                     Spacer().frame(width: 64)
                 }

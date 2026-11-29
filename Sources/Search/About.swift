@@ -53,9 +53,13 @@ struct AboutView: View {
                 .resizable()
                 .frame(width: 72, height: 72)
                 .padding(.bottom, 10)
-            Text(verbatim: "Search")
+            Text(verbatim: Brand.name)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Palette.ink)
+            Text(verbatim: Brand.meaning)
+                .font(.system(size: 11))
+                .foregroundStyle(Palette.muted)
+                .padding(.top, 1)
             Text(verbatim: AboutView.versionLine)
                 .font(.system(size: 11))
                 .foregroundStyle(Palette.muted)
@@ -87,6 +91,6 @@ struct AboutView: View {
     }
 
     static var copyright: String {
-        Bundle.main.infoDictionary?["NSHumanReadableCopyright"] as? String ?? "© Office Commun · Search"
+        Bundle.main.infoDictionary?["NSHumanReadableCopyright"] as? String ?? Brand.copyright
     }
 }

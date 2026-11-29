@@ -2,7 +2,7 @@
 """What a sleeping tab keeps in the app, and what many of them add up to (sleep-pictures).
 
 Build first (`./build.sh`), then `python3 Tests/sleep_pictures.py [--tabs N] [--out FILE]`.
-SLEEP_APP=/path/to/Search.app measures another build.
+SLEEP_APP=/path/to/Wim.app measures another build.
 
 A hidden probe in a world of its own (SEARCH_MEASURE=1, `sleep.after` 6 s),
 with N tabs (40) from the session, each of a page with a photo-like picture

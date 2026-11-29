@@ -2,7 +2,7 @@
 """Leaving a YouTube tab and coming back: what the page goes through (youtube-switch).
 
 Build first (`./build.sh`), then `python3 Tests/youtube_switch.py [VIDEO] [--rounds R] [--nofloat] [--out FILE]`.
-YT_APP=/path/to/Search.app measures another build.
+YT_APP=/path/to/Wim.app measures another build.
 Needs the network. A hidden probe in a world of its own (split_view.py's
 harness, SEARCH_MEASURE=1 so hidden pages are slowed the way WebKit slows
 them), three tabs from the session: YouTube's watch page, and two local
