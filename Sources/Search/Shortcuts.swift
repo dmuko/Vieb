@@ -292,6 +292,10 @@ struct Command: Identifiable {
         Command("tabs.search", "Search Tabs…", .tabs, KeyCombo("k")) { browser in
             browser.searchTabsKey()
         },
+        // ⌘K's list across every space, each row saying which (Spaces.swift).
+        Command("tabs.searchAll", "Search Tabs in All Spaces…", .tabs, KeyCombo("k", shift: true)) { browser in
+            browser.searchAllTabsKey()
+        },
         // ⌥⌘N, Chrome's on the Mac: ⌃⌘S is the Mac's own Show Sidebar, and
         // sits beside ⌘S, which folds the tabs away.
         Command("tabs.split", "Split Current Page", .tabs, KeyCombo("n", option: true)) { browser in

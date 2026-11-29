@@ -13,6 +13,10 @@ section becomes the notes on the GitHub release. See [FORK.md](FORK.md).
 
 ## Unreleased
 
+### Added
+
+- Search Tabs in All Spaces (⇧⌘K): ⌘K's list across every space's tabs, with spaces on. Each row ends with its space's icon and name in the space's colour, and the space on screen says "here"; typing a space's name finds its tabs. Return or a click goes to that space and that tab. Pressed over ⌘K's list, it widens that list to every space and keeps what was typed. `swift test --filter SearchAllSpacesTests`
+
 ## 1.0.22.2 — 2026-11-29
 
 On Search's main as of 2026-11-29, 104 commits past 1.0.22: what those bring is under Unreleased in [CHANGELOG.md](https://github.com/dmuko/Wim/blob/wim-1.0.22.2/CHANGELOG.md).

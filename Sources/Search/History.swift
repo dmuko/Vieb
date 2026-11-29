@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import SwiftUI
 
 // Where you have been, so the field can finish the address for you. Kept in one
 // small file next to the app's own settings, written a moment after a visit
@@ -15,6 +16,27 @@ struct Suggestion: Identifiable, Equatable {
     var tab: UUID?
     /// Set when that open page is a pin, for the row to say so.
     var pinned = false
+    /// The space that open page is in, when the list looks through every
+    /// space (⌘⇧K): the row wears its icon, colour and name.
+    var space: SpaceTag? = nil
+
+    /// What a row says of a space: enough to draw it, nothing to look up.
+    struct SpaceTag: Equatable {
+        let id: UUID
+        let name: String
+        let symbol: String
+        let tint: Color?
+        /// The space on screen, where Return stays.
+        let here: Bool
+
+        init(_ space: Space, here: Bool) {
+            id = space.id
+            name = space.name
+            symbol = space.symbol
+            tint = space.tint
+            self.here = here
+        }
+    }
 
     enum Kind: Equatable {
         /// A page that is open right now.
@@ -70,6 +92,8 @@ struct Suggestion: Identifiable, Equatable {
         if case .visited = kind { return History.identity(for: url) }
         if case .bookmark = kind { return History.identity(for: url) }
         if case .elsewhere = kind { return "elsewhere " + History.identity(for: url) }
+        // By the tab: two tabs can share a title, in one space or in two.
+        if case .open = kind, let tab { return "open " + tab.uuidString }
         return key
     }
 

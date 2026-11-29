@@ -337,6 +337,10 @@ struct SearchApp: App {
                     .shortcut("tabs.previous")
                 Button("Search Tabs…") { browser.summon() }
                     .shortcut("tabs.search")
+                if browser.prefs.usesSpaces {
+                    Button("Search Tabs in All Spaces…") { browser.summon(all: true) }
+                        .shortcut("tabs.searchAll")
+                }
                 Divider()
                 if browser.prefs.splitView {
                     // The same key puts a pair apart: on a pair, the item
@@ -2393,6 +2397,9 @@ struct ContentView: View {
             // Held down, ⌘K walks the list a step at a time; letting go of ⌘
             // takes wherever it stopped. Pressed afresh, it puts it away.
             browser.searchTabsKey()
+        case "k" where shifted:
+            // ⌘K across every space.
+            browser.searchAllTabsKey()
         case "s" where shifted:
             browser.toggleSidebar()
         case "s" where !shifted:

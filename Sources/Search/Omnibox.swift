@@ -312,6 +312,10 @@ struct Omnibox: View {
                 } else if offer.pinned {
                     symbol("pin")
                 }
+                // ⌘⇧K's rows: the space each tab is in, as its dot wears it.
+                if let space = offer.space {
+                    SpaceBadge(space: space)
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
@@ -364,6 +368,37 @@ struct Omnibox: View {
             let host = offer.url.host().map(Address.withoutWWW) ?? ""
             return host.first.map { String($0).uppercased() } ?? "•"
         }
+    }
+}
+
+/// The space an open tab is in, at the end of its row in ⌘⇧K's list: its
+/// icon and name in its colour, on a wash of the same, so a page open in two
+/// spaces reads as two places at a glance. A space with no colour wears the
+/// list's grey; the one on screen says so.
+private struct SpaceBadge: View {
+    let space: Suggestion.SpaceTag
+
+    var body: some View {
+        let ink = space.tint ?? Palette.muted
+        HStack(spacing: 4) {
+            Image(systemName: space.symbol)
+                .font(.system(size: 9, weight: .semibold))
+            Text(space.name)
+                .font(.system(size: 11, weight: .medium))
+                .lineLimit(1)
+            if space.here {
+                Text("· here")
+                    .font(.system(size: 11))
+                    .opacity(0.7)
+            }
+        }
+        .foregroundStyle(ink)
+        .padding(.horizontal, 7)
+        .frame(height: 18)
+        .background(ink.opacity(0.14), in: Capsule())
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(space.here ? "In \(space.name), the space on screen" : "In \(space.name)")
     }
 }
 
@@ -681,7 +716,7 @@ struct AddressField: NSViewRepresentable {
         case .blank: return "Enter a web address"
         case .newTab: return "New tab: enter a web address"
         case .thisTab: return "This tab: enter a web address"
-        case .switcher: return "Switch to an open tab"
+        case .switcher: return browser.summoningAll ? "Switch to a tab in any space" : "Switch to an open tab"
         }
     }
 
@@ -693,7 +728,7 @@ struct AddressField: NSViewRepresentable {
         case .blank: return "Address"
         case .newTab: return "Address, new tab"
         case .thisTab: return "Address, this tab"
-        case .switcher: return "Switch to an open tab"
+        case .switcher: return browser.summoningAll ? "Switch to a tab in any space" : "Switch to an open tab"
         }
     }
 
