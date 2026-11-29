@@ -371,10 +371,11 @@ struct Omnibox: View {
     }
 }
 
-/// The space an open tab is in, at the end of its row in ⌘⇧K's list: its
-/// icon and name in its colour, on a wash of the same, so a page open in two
-/// spaces reads as two places at a glance. A space with no colour wears the
-/// list's grey; the one on screen says so.
+/// The space an open tab is in, at the end of its row in ⇧⌘K's list: its
+/// icon in its colour and its name, on a wash of that colour, so a page
+/// open in two spaces reads as two places at a glance. A space with no
+/// colour wears the list's grey; the one on screen says so. A long name is
+/// cut short rather than the page's title.
 private struct SpaceBadge: View {
     let space: Suggestion.SpaceTag
 
@@ -383,20 +384,27 @@ private struct SpaceBadge: View {
         HStack(spacing: 4) {
             Image(systemName: space.symbol)
                 .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(ink)
+            // In ink: orange and the light gradients, as 11 pt words on
+            // their own wash, were too faint on the light ground.
             Text(space.name)
                 .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Palette.ink)
                 .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: 140, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
             if space.here {
                 Text("· here")
                     .font(.system(size: 11))
-                    .opacity(0.7)
+                    .foregroundStyle(Palette.muted)
+                    .fixedSize()
             }
         }
-        .foregroundStyle(ink)
         .padding(.horizontal, 7)
         .frame(height: 18)
-        .background(ink.opacity(0.14), in: Capsule())
-        .fixedSize()
+        .background(ink.opacity(0.18), in: Capsule())
+        .layoutPriority(2)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(space.here ? "In \(space.name), the space on screen" : "In \(space.name)")
     }

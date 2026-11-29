@@ -8388,6 +8388,24 @@ final class Browser: NSObject, ObservableObject {
     /// was raised with ⌘ up.
     private var summonHeld = false
 
+    /// The switcher let go of, as anything that leaves it must: another
+    /// space coming in while it was up kept ⌘K's list over that space's
+    /// blank tab, ⌃Tab dead, and a ⌘ still held to choose a row of the
+    /// space before.
+    func endSummon() {
+        summoning = false
+        summoningAll = false
+        cycling = false
+        summonHeld = false
+    }
+
+    /// The field put away with nothing opened: the tab a row named is gone.
+    private func putAwayGone() {
+        editing = active?.isBlank ?? true
+        typed = ""
+        picked = nil
+    }
+
     /// ⌘K pressed, by its key or its menu item. With ⌘ still down from the
     /// press that raised the switcher, a step down its list, as ⌘Tab walks;
     /// pressed afresh while it is up, it is put away, as ⌘T and ⌘L put theirs.
@@ -8414,7 +8432,11 @@ final class Browser: NSObject, ObservableObject {
         } else if summoning, editing, summoningAll {
             if active?.isBlank == false { putAway() } else { dismiss() }
         } else if summoning, editing {
+            // A fresh list: walked from its top by this press's ⌘, not by
+            // the walk ⌘K had begun.
             summoningAll = true
+            cycling = false
+            summonHeld = NSApp.currentEvent?.modifierFlags.contains(.command) == true
             preloadSpaces()
             guess()
         } else {
@@ -8853,21 +8875,30 @@ final class Browser: NSObject, ObservableObject {
         let needle = typed.trimmingCharacters(in: .whitespaces).lowercased()
         var rows: [(tab: Tab, space: UUID)] = tabs.map { ($0, spaceID) }
         if everySpace {
+            // A pin kept in every space is a tab in each: offered once, as
+            // this space's, so five spaces don't fill the list with one page.
+            var shared = Set(tabs.filter(\.everywhere).compactMap(\.pinID))
             // In the menu's order, so equal times still read space by space.
             for other in spaces where other.id != spaceID {
-                rows += (parked[other.id]?.tabs ?? []).map { ($0, other.id) }
+                for tab in parked[other.id]?.tabs ?? [] {
+                    if tab.everywhere, let pin = tab.pinID, !shared.insert(pin).inserted { continue }
+                    rows.append((tab, other.id))
+                }
             }
         }
-        let named = Dictionary(spaces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let named = everySpace ? Dictionary(spaces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }) : [:]
+        // Found by the page itself, or only by its space's name: the page
+        // first, so "g" on the way to github isn't every tab of Design.
         return rows
             .filter { (front || $0.tab.id != activeID) && !$0.tab.isBlank }
-            .filter { row in
-                guard !needle.isEmpty else { return true }
+            .compactMap { row -> (tab: Tab, space: UUID, byName: Bool)? in
+                guard !needle.isEmpty else { return (row.tab, row.space, false) }
                 let address = row.tab.address.map { Address.pretty($0) } ?? ""
-                if row.tab.label.lowercased().contains(needle) || address.contains(needle) { return true }
-                return everySpace && named[row.space]?.name.lowercased().contains(needle) == true
+                if row.tab.label.lowercased().contains(needle) || address.contains(needle) { return (row.tab, row.space, false) }
+                guard everySpace, named[row.space]?.name.lowercased().contains(needle) == true else { return nil }
+                return (row.tab, row.space, true)
             }
-            .sorted { $0.tab.touched > $1.tab.touched }
+            .sorted { $0.byName != $1.byName ? !$0.byName : $0.tab.touched > $1.tab.touched }
             .prefix(everySpace ? (needle.isEmpty ? 10 : 8) : (needle.isEmpty ? 6 : 3))
             .compactMap { row in
                 guard let url = row.tab.address else { return nil }
@@ -8907,7 +8938,7 @@ final class Browser: NSObject, ObservableObject {
         }
         // ⌘K's own last row, chosen with the pointer: a new tab, as Return.
         let aside = summoning && active?.isBlank == false
-        summoning = false
+        endSummon()
         if case .command(let command) = offer.kind {
             command.run(on: self)
         } else if let id = offer.tab, let tab = offer.space?.here == false ? tabAnywhere(id) : tabs.first(where: { $0.id == id }) {
@@ -8920,6 +8951,9 @@ final class Browser: NSObject, ObservableObject {
             } else {
                 select(tab)
             }
+        } else if offer.tab != nil, offer.space != nil {
+            // ⇧⌘K's row for a tab that closed while the list was up: see submit.
+            return putAwayGone()
         } else if launching || aside {
             open(offer.url, foreground: true, from: active, loose: true)
         } else {
@@ -9205,14 +9239,17 @@ final class Browser: NSObject, ObservableObject {
         }
         // Words given to ⌘K over a page go to a new tab (see switcherFallback).
         let fromSwitcher = summoning && active?.isBlank == false
-        // A page already open is switched to, not opened again.
-        if let picked, offers.indices.contains(picked),
-           let id = offers[picked].tab,
-           let tab = offers[picked].space?.here == false ? tabAnywhere(id) : tabs.first(where: { $0.id == id }) {
+        // A page already open is switched to, not opened again. The row is
+        // kept as it was chosen: going to another space builds the list
+        // again, for that space, under the index picked here.
+        let row = picked.flatMap { offers.indices.contains($0) ? offers[$0] : nil }
+        if let row, row.tab != nil, row.space?.here == false { endSummon() }
+        if let row, let id = row.tab,
+           let tab = row.space?.here == false ? tabAnywhere(id) : tabs.first(where: { $0.id == id }) {
             summoning = false
             // From the empty page of a pair: that tab comes into the pair.
             // Not one fetched from another space (see take).
-            if offers[picked].space?.here != false, let blank = active, blank.isBlank, split(for: blank) != nil, !aside,
+            if row.space?.here != false, let blank = active, blank.isBlank, split(for: blank) != nil, !aside,
                tab.shy == blank.shy, split(for: tab)?.contains(blank.id) != true {
                 fill(blank, with: tab)
                 return
@@ -9220,6 +9257,13 @@ final class Browser: NSObject, ObservableObject {
             select(tab)
             editing = false
             typed = ""
+            return
+        }
+        // A row of ⇧⌘K's whose tab closed while the list was up: nothing,
+        // rather than its page opened here — another space's may be signed
+        // in elsewhere, or private.
+        if row?.tab != nil, row?.space != nil {
+            putAwayGone()
             return
         }
 

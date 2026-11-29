@@ -72,8 +72,97 @@ final class SearchAllSpacesTests: XCTestCase {
         }
     }
 
-    /// A window with two spaces: on screen, one with a page /near and the
-    /// page in front /front; parked, "Probe Away" with a page /away.
+    /// From a blank tab, ⇧⌘K's last row being another space's: that space's
+    /// list is a row shorter (its own page in front leaves it), and reading
+    /// the row again by its index after going there ran off the end.
+    func testTheLastRowFromABlankTabGoesThere() throws {
+        try withTwoSpaces { browser, _, _ in
+            // This space's pages the latest, so the other's oldest is last.
+            for tab in browser.tabs { tab.touch() }
+            browser.newTab()
+            XCTAssertEqual(browser.active?.isBlank, true)
+            browser.summon(all: true)
+            // The other space's oldest page, or an older one a space left
+            // by another test holds: another space's, either way.
+            let last = browser.offers.count - 1
+            let row = browser.offers[last]
+            let there = try XCTUnwrap(row.space)
+            XCTAssertFalse(there.here)
+            XCTAssertTrue(browser.offers.contains { $0.url.path == "/away" })
+            browser.picked = last
+            browser.submit()
+            XCTAssertEqual(browser.spaceID, there.id)
+            XCTAssertEqual(browser.activeID, row.tab)
+            XCTAssertFalse(browser.summoning)
+        }
+    }
+
+    /// A tab that closed while the list was up opens nowhere: another
+    /// space's page, opened here, would be under this space's sign-ins.
+    func testAGoneTabIsNotOpenedHere() throws {
+        try withTwoSpaces { browser, home, other in
+            browser.summon(all: true)
+            browser.typed = "away"
+            let row = try XCTUnwrap(browser.offers.first { $0.url.path == "/away" })
+            browser.parked[other.id]?.tabs.removeAll { $0.id == row.tab }
+            browser.take(row)
+            XCTAssertEqual(browser.spaceID, home)
+            XCTAssertEqual(browser.active?.address?.path, "/front")
+            XCTAssertFalse(browser.tabs.contains { $0.address?.path == "/away" })
+            XCTAssertFalse(browser.summoning)
+            XCTAssertFalse(browser.editing)
+
+            browser.summon(all: true)
+            browser.typed = "awaylast"
+            let index = try XCTUnwrap(browser.offers.firstIndex { $0.url.path == "/awaylast" })
+            let gone = browser.offers[index].tab
+            browser.parked[other.id]?.tabs.removeAll { $0.id == gone }
+            browser.picked = index
+            browser.submit()
+            XCTAssertEqual(browser.spaceID, home)
+            XCTAssertFalse(browser.tabs.contains { $0.address?.path == "/awaylast" })
+            XCTAssertFalse(browser.summoning)
+        }
+    }
+
+    /// A page found by its own words comes before one found only by its
+    /// space's name, however recent that one is.
+    func testThePageBeforeTheSpacesName() throws {
+        try withTwoSpaces { browser, _, other in
+            try open("probe-page", in: browser)
+            // Not in front: the list leaves out the page it is raised over.
+            browser.select(try XCTUnwrap(browser.tabs.first { $0.address?.path == "/front" }))
+            // The other space's pages looked at since: found by "Probe Away"
+            // alone, they would come first by time.
+            for tab in browser.parked[other.id]?.tabs ?? [] { tab.touch() }
+            browser.summon(all: true)
+            browser.typed = "probe"
+            let paths = browser.offers.map(\.url.path)
+            let page = try XCTUnwrap(paths.firstIndex(of: "/probe-page"))
+            let away = try XCTUnwrap(paths.firstIndex(of: "/away"))
+            XCTAssertLessThan(page, away)
+        }
+    }
+
+    /// Another space coming in while the list is up takes the list away.
+    func testSwitchingSpaceEndsTheList() throws {
+        try withTwoSpaces { browser, home, other in
+            browser.summon(all: true)
+            browser.switchSpace(to: other.id)
+            XCTAssertFalse(browser.summoning)
+            XCTAssertFalse(browser.summoningAll)
+            XCTAssertFalse(browser.cycling)
+            browser.switchSpace(to: home)
+            browser.summon()
+            browser.switchSpace(to: other.id)
+            XCTAssertFalse(browser.summoning)
+        }
+    }
+
+    /// A window with two spaces of its own, both new, so what other tests
+    /// left in the session doesn't crowd the list: on screen, "Probe Here"
+    /// with a page /near and the page in front /front; parked, "Probe Away"
+    /// with a page /away and the page in front there, /awaylast.
     private func withTwoSpaces(_ body: (Browser, UUID, Space) throws -> Void) throws {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())
@@ -83,32 +172,40 @@ final class SearchAllSpacesTests: XCTestCase {
         let saved = prefs.usesSpaces
         prefs.usesSpaces = true
         let before = Set(browser.spaces.map(\.id))
-        let home = browser.spaceID
+        let start = browser.spaceID
         // Switching spaces writes the row on screen to its file, which the
         // next test's window would read back: the file as it was, after.
-        let homeFile = Store.file(home == Space.firstID ? "session.json" : "session-\(home.uuidString).json")
-        let homeRow = try? Data(contentsOf: homeFile)
+        let startFile = Store.file(start == Space.firstID ? "session.json" : "session-\(start.uuidString).json")
+        let startRow = try? Data(contentsOf: startFile)
         defer {
-            if browser.spaceID != home { browser.switchSpace(to: home) }
+            if browser.spaceID != start { browser.switchSpace(to: start) }
             for space in browser.spaces where !before.contains(space.id) { browser.deleteSpace(space.id) }
             browser.closeAll()
             prefs.usesSpaces = saved
             Disk.drain()
-            if let homeRow { try? homeRow.write(to: homeFile) } else { try? FileManager.default.removeItem(at: homeFile) }
+            if let startRow { try? startRow.write(to: startFile) } else { try? FileManager.default.removeItem(at: startFile) }
         }
+        let home = try space("Probe Here", in: browser)
         try open("near", in: browser)
         try open("front", in: browser)
 
-        browser.addSpace(named: "Probe Away")
-        let other = try XCTUnwrap(browser.spaces.first { $0.name == "Probe Away" })
-        browser.switchSpace(to: other.id)
-        XCTAssertEqual(browser.spaceID, other.id)
+        let other = try space("Probe Away", in: browser)
         try open("away", in: browser)
-        browser.switchSpace(to: home)
-        XCTAssertEqual(browser.spaceID, home)
+        try open("awaylast", in: browser)
+        browser.switchSpace(to: home.id)
+        XCTAssertEqual(browser.spaceID, home.id)
         XCTAssertEqual(browser.active?.address?.path, "/front")
 
-        try body(browser, home, other)
+        try body(browser, home.id, other)
+    }
+
+    /// A new space, on screen.
+    private func space(_ name: String, in browser: Browser) throws -> Space {
+        browser.addSpace(named: name)
+        let made = try XCTUnwrap(browser.spaces.first { $0.name == name })
+        browser.switchSpace(to: made.id)
+        XCTAssertEqual(browser.spaceID, made.id)
+        return made
     }
 
     private func open(_ path: String, in browser: Browser) throws {
