@@ -36,6 +36,10 @@ enum VimCommandLine {
         case page
         /// A command, by its name (help).
         case command
+        /// A page of Settings or a setting (settings).
+        case pageOrSetting
+        /// Settings by their ids, and their values (set, VimSet.swift).
+        case setting
     }
 
     /// What went wrong with a line, said where the list would be. Refused:
@@ -72,7 +76,13 @@ enum VimCommandLine {
         var usage: String { ([name] + params).joined(separator: " ") }
         var params: [String] {
             guard let param else { return [] }
-            return [optional ? "[\(param.rawValue)]" : "{\(param.rawValue)}"]
+            let word: String
+            switch param {
+            case .pageOrSetting: word = "page|setting"
+            case .setting: return ["{setting}[=value]…"]
+            default: word = param.rawValue
+            }
+            return [optional ? "[\(word)]" : "{\(word)}"]
         }
         var names: [String] { [name] + aliases }
     }
@@ -134,11 +144,17 @@ enum VimCommandLine {
         Command(name: "downloads", title: "Show downloads", menu: "history.downloads") { browser, _ in
             .success { AddressCommand.downloads.run(on: browser) }
         },
-        Command(name: "settings", title: "Open Settings, on a page", param: .page, optional: true,
-                menu: "app.settings") { browser, words in
+        Command(name: "settings", title: "Open Settings, on a page or a setting's row", param: .pageOrSetting,
+                optional: true, menu: "app.settings") { browser, words in
             guard !words.isEmpty else { return .success { AddressCommand.settings.run(on: browser) } }
-            guard let page = page(words) else { return .failure(Problem("No Settings page named \(words)")) }
+            if let item = SettingsIndex.item(words), VimSet.settings[words] != nil {
+                return .success { VimSet.open(item, in: browser) }
+            }
+            guard let page = page(words) else { return .failure(Problem("No Settings page or setting named \(words)")) }
             return .success { AddressCommand.page(page).run(on: browser) }
+        },
+        Command(name: "set", aliases: ["se"], title: "Change a setting", param: .setting) { browser, words in
+            VimSet.prepare(words, in: browser)
         },
         Command(name: "help", aliases: ["h"], title: "Show the keys, or what a command takes", param: .command,
                 optional: true, vim: .showHelp) { browser, words in
@@ -259,7 +275,10 @@ enum VimCommandLine {
         guard let command = lookup(line.name, in: browser) else {
             return Answer(note: "Not a command: \(line.name)")
         }
-        let shown = hint(command, lit: command.param == nil ? nil : 0)
+        var shown = hint(command, lit: command.param == nil ? nil : 0)
+        if command.param == .setting, let detail = VimSet.detail(for: line.rest, in: browser) {
+            shown = VimCommandHint(name: shown.name, params: shown.params, lit: shown.lit, detail: detail)
+        }
         guard let param = command.param else {
             return Answer(hint: shown, note: line.words.isEmpty ? nil : "\(command.name) takes nothing after it")
         }
@@ -315,10 +334,14 @@ enum VimCommandLine {
                 .filter { needle.isEmpty || $0.name.lowercased().contains(needle) }
                 .sorted { ($0.name.lowercased().hasPrefix(needle) ? 0 : 1) < ($1.name.lowercased().hasPrefix(needle) ? 0 : 1) }
                 .map { row($0.name, $0.id == browser.spaceID ? "This space" : "", symbol: $0.symbol) }
-        case .page:
+        case .page, .pageOrSetting:
             let needle = typed.lowercased()
-            return pages.filter { needle.isEmpty || $0.title.lowercased().hasPrefix(needle) || $0.rawValue.hasPrefix(needle) }
+            let named = pages.filter { needle.isEmpty || $0.title.lowercased().hasPrefix(needle) || $0.rawValue.hasPrefix(needle) }
                 .map { row($0.title, "Settings", symbol: "gearshape") }
+            guard param == .pageOrSetting, !needle.isEmpty else { return named }
+            return named + VimSet.found(typed, wordsToo: named.isEmpty).map { row($0.id, $0.title, symbol: $0.icon) }
+        case .setting:
+            return VimSet.values(for: line.rest, head: line.head, in: browser)
         case .command:
             let keys = VimKeysShown(browser)
             return (typed.isEmpty ? Array(own.filter { $0.available(browser) }) : named(typed, in: browser)).map {

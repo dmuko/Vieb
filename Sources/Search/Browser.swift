@@ -629,6 +629,10 @@ final class Browser: NSObject, ObservableObject {
     /// it again when it is gone back to (SettingsPanel.tabID). Not
     /// published: only the panel reads it, as it appears.
     var settingsQueries: [UUID: String] = [:]
+    /// A row for Settings to open on, Find a setting holding its name and
+    /// the row lit (Vim's :set and :settings, VimSet.swift). Let go of by
+    /// the panel once it has it.
+    @Published var settingsRow: String?
     /// The Settings page it opens on next.
     var settingsPage: SettingsPanel.Page {
         get {
@@ -8906,9 +8910,12 @@ final class Browser: NSObject, ObservableObject {
         }
         let count = offers.count
         let next = picked.map { (($0 + step) % count + count) % count } ?? (step > 0 ? 0 : count - 1)
-        // Past guess(), which would answer the line with a list of one.
+        // Past guess(), which would answer the line with a list of one;
+        // the form above the list is the line's now, all the same.
         typing.typed = offers[next].key
         picked = next
+        let hint = VimCommandLine.answer(typed, in: self).hint
+        if typing.hint != hint { typing.hint = hint }
         if typing.commandNote != nil { typing.commandNote = nil }
     }
 
