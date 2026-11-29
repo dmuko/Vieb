@@ -110,7 +110,7 @@ else
 fi
 [[ "$V" =~ ^${SEARCH_VERSION//./\\.}\.[1-9][0-9]*$ ]] \
   || fail "a Wim version is VERSION ($SEARCH_VERSION) and a number of its own, as $SEARCH_VERSION.1 — not “$V”"
-printf '%s\n' "$TAGS" | grep -qxF "$V" && fail "wim-$V is out already"
+grep -qxF "$V" <<< "$TAGS" && fail "wim-$V is out already"
 
 # The notes: the version's section of WIM-CHANGELOG.md, without its heading.
 NOTES="$WORK/notes.md"
@@ -121,7 +121,7 @@ grep -q '[^[:space:]]' "$NOTES" || fail "WIM-CHANGELOG.md has no section “## $
 
 xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1 \
   || fail "no notarytool profile “$PROFILE” (xcrun notarytool store-credentials $PROFILE, or WIM_NOTARY_PROFILE)"
-security find-identity -v -p codesigning | grep -q "Developer ID Application" \
+grep -q "Developer ID Application" <<< "$(security find-identity -v -p codesigning)" \
   || fail "no Developer ID Application certificate in the keychain"
 
 echo "release: Wim $V, on Search $SEARCH_VERSION, from $(git rev-parse --short HEAD)"
@@ -137,7 +137,10 @@ DMG="build/Wim.dmg"
   || fail "$APP isn't $V"
 [ "$(lipo -archs "$APP/Contents/MacOS/Wim")" = "arm64" ] || fail "$APP isn't an Apple Silicon build"
 codesign --verify --deep --strict "$APP" || fail "$APP doesn't verify"
-codesign -dvv "$APP" 2>&1 | grep -q "Authority=Developer ID Application" || fail "$APP isn't signed with the Developer ID"
+# Read whole first: grep -q stops reading early, and under pipefail
+# codesign's broken pipe would count as a failure.
+SIGNATURE="$(codesign -dvv "$APP" 2>&1)"
+grep -q "Authority=Developer ID Application" <<< "$SIGNATURE" || fail "$APP isn't signed with the Developer ID"
 
 xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait --output-format json > "$WORK/notary.json" \
   || { cat "$WORK/notary.json" >&2; fail "notarising failed"; }
