@@ -17,7 +17,7 @@ struct Suggestion: Identifiable, Equatable {
     /// Set when that open page is a pin, for the row to say so.
     var pinned = false
     /// The space that open page is in, when the list looks through every
-    /// space (⌘⇧K): the row wears its icon, colour and name.
+    /// space (⇧⌘K): the row wears its icon, colour and name.
     var space: SpaceTag? = nil
 
     /// What a row says of a space: enough to draw it, nothing to look up.

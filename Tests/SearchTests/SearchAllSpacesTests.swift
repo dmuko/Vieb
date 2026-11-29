@@ -144,6 +144,39 @@ final class SearchAllSpacesTests: XCTestCase {
         }
     }
 
+    /// The same for a row of the space on screen: the switcher goes too,
+    /// rather than staying on behind the page with ⌃Tab dead.
+    func testAGoneTabHereEndsTheSwitcher() throws {
+        try withTwoSpaces { browser, home, _ in
+            browser.summon(all: true)
+            let index = try XCTUnwrap(browser.offers.firstIndex { $0.url.path == "/near" })
+            let near = try XCTUnwrap(browser.tabs.first { $0.address?.path == "/near" })
+            browser.close(near)
+            browser.picked = index
+            browser.submit()
+            XCTAssertEqual(browser.spaceID, home)
+            XCTAssertEqual(browser.active?.address?.path, "/front")
+            XCTAssertFalse(browser.summoning)
+            XCTAssertFalse(browser.summoningAll)
+            XCTAssertFalse(browser.editing)
+        }
+    }
+
+    /// Put away over a blank tab, the switcher leaves that tab's own field,
+    /// without its rows of open tabs.
+    func testPutAwayOverABlankTabLeavesNoRows() throws {
+        try withTwoSpaces { browser, _, _ in
+            browser.newTab()
+            XCTAssertEqual(browser.active?.isBlank, true)
+            browser.summon(all: true)
+            XCTAssertFalse(browser.offers.isEmpty)
+            browser.dismiss()
+            XCTAssertFalse(browser.summoning)
+            XCTAssertFalse(browser.offers.contains { $0.kind == .open && $0.space != nil })
+            XCTAssertNil(browser.picked)
+        }
+    }
+
     /// Another space coming in while the list is up takes the list away.
     func testSwitchingSpaceEndsTheList() throws {
         try withTwoSpaces { browser, home, other in
@@ -156,6 +189,19 @@ final class SearchAllSpacesTests: XCTestCase {
             browser.summon()
             browser.switchSpace(to: other.id)
             XCTAssertFalse(browser.summoning)
+        }
+    }
+
+    /// With spaces off the key does nothing: it is the page's again.
+    func testSpacesOffLeavesTheKeyAlone() throws {
+        try withTwoSpaces { browser, _, _ in
+            browser.prefs.usesSpaces = false
+            browser.searchAllTabsKey()
+            XCTAssertFalse(browser.summoning)
+            browser.summon(all: true)
+            XCTAssertFalse(browser.summoningAll, "the menu's way in is ⌘K's list then")
+            XCTAssertTrue(browser.offers.allSatisfy { $0.space == nil })
+            browser.prefs.usesSpaces = true
         }
     }
 

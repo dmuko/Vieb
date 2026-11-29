@@ -564,7 +564,7 @@ final class Browser: NSObject, ObservableObject {
     /// with somewhere you went last week would be answering a different one.
     @Published private(set) var summoning = false
     /// True while that switcher looks through every space's tabs, not only
-    /// the ones on screen (⌘⇧K, Search Tabs in All Spaces…). Read only while
+    /// the ones on screen (⇧⌘K, Search Tabs in All Spaces…). Read only while
     /// `summoning`; each summon says afresh which it is.
     @Published private(set) var summoningAll = false
     /// True between the first ⌘K and letting go of ⌘.
@@ -8360,8 +8360,8 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// ⌘K. Only what is open, nothing else. With `all`, the tabs of every
-    /// space too (⌘⇧K); with spaces off there is only the one row, and it
-    /// is ⌘K's.
+    /// space too (⇧⌘K); with spaces off there is only the one row, and it
+    /// is ⌘K's list.
     func summon(all: Bool = false) {
         let words = wordsToCarry ?? ""
         summoningAll = all && prefs.usesSpaces
@@ -8400,7 +8400,9 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// The field put away with nothing opened: the tab a row named is gone.
+    /// The switcher first, or emptying the field built its list again.
     private func putAwayGone() {
+        endSummon()
         editing = active?.isBlank ?? true
         typed = ""
         picked = nil
@@ -8422,11 +8424,12 @@ final class Browser: NSObject, ObservableObject {
         }
     }
 
-    /// ⌘⇧K: ⌘K across every space. Held, it walks as ⌘K does; pressed
+    /// ⇧⌘K: ⌘K across every space. Held, it walks as ⌘K does; pressed
     /// afresh while it is up, it puts it away. Pressed over ⌘K's own list,
-    /// that list widens to every space, keeping what was typed.
+    /// that list widens to every space, keeping what was typed. With spaces
+    /// off there is nothing to widen to, and the key is the page's.
     func searchAllTabsKey() {
-        guard prefs.usesSpaces else { return searchTabsKey() }
+        guard prefs.usesSpaces else { return }
         if summoning, editing, summoningAll, summonHeld, !offers.isEmpty {
             stepSummon()
         } else if summoning, editing, summoningAll {
@@ -8868,7 +8871,7 @@ final class Browser: NSObject, ObservableObject {
     /// tab in front, which ⌘K is pressed over — unless `front`: the address
     /// field raised from another app (Launcher.swift) is pressed over none.
     ///
-    /// With `everySpace` (⌘⇧K), the parked rows of the other spaces too,
+    /// With `everySpace` (⇧⌘K), the parked rows of the other spaces too,
     /// each row wearing its space (Suggestion.space) so a page open in two
     /// spaces reads as two places, and typing a space's name finds its tabs.
     func openPages(matching typed: String, front: Bool = false, everySpace: Bool = false) -> [Suggestion] {
@@ -8890,7 +8893,9 @@ final class Browser: NSObject, ObservableObject {
         // Found by the page itself, or only by its space's name: the page
         // first, so "g" on the way to github isn't every tab of Design.
         return rows
-            .filter { (front || $0.tab.id != activeID) && !$0.tab.isBlank }
+            // Not a tab a bench script opened beside yours, in another space
+            // either, as the field's own open tabs leave them out.
+            .filter { (front || $0.tab.id != activeID) && !$0.tab.isBlank && !(everySpace && $0.tab.bench) }
             .compactMap { row -> (tab: Tab, space: UUID, byName: Bool)? in
                 guard !needle.isEmpty else { return (row.tab, row.space, false) }
                 let address = row.tab.address.map { Address.pretty($0) } ?? ""
@@ -8944,7 +8949,7 @@ final class Browser: NSObject, ObservableObject {
         } else if let id = offer.tab, let tab = offer.space?.here == false ? tabAnywhere(id) : tabs.first(where: { $0.id == id }) {
             // From the empty page of a pair, as Return takes it (submit):
             // that tab comes into the pair. Not one fetched from another
-            // space: the pair there isn't the one ⌘⇧K was pressed over.
+            // space: the pair there isn't the one ⇧⌘K was pressed over.
             if offer.space?.here != false, let blank = active, blank.isBlank, split(for: blank) != nil,
                tab.shy == blank.shy, split(for: tab)?.contains(blank.id) != true {
                 fill(blank, with: tab)
@@ -9154,8 +9159,8 @@ final class Browser: NSObject, ObservableObject {
             closeCommandLine()
             return
         }
-        summoning = false
-        cycling = false
+        let wasSummoning = summoning
+        endSummon()
         // The floating new tab was never a tab: nothing is left behind but
         // what was typed, for the next ⌘T to carry on with.
         if launching {
@@ -9192,7 +9197,12 @@ final class Browser: NSObject, ObservableObject {
             typed = ""
             return
         }
-        // A blank tab has nothing behind the field to go back to.
+        // A blank tab has nothing behind the field to go back to. Its own
+        // field stays, with its own list: not the switcher's open tabs.
+        if wasSummoning, active?.isBlank == true {
+            typed = typed
+            return
+        }
         guard active?.isBlank == false else { return }
         editing = false
         typed = ""
@@ -9246,7 +9256,7 @@ final class Browser: NSObject, ObservableObject {
         if let row, row.tab != nil, row.space?.here == false { endSummon() }
         if let row, let id = row.tab,
            let tab = row.space?.here == false ? tabAnywhere(id) : tabs.first(where: { $0.id == id }) {
-            summoning = false
+            endSummon()
             // From the empty page of a pair: that tab comes into the pair.
             // Not one fetched from another space (see take).
             if row.space?.here != false, let blank = active, blank.isBlank, split(for: blank) != nil, !aside,

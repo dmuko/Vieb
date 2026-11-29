@@ -2241,6 +2241,7 @@ struct ContentView: View {
         if ShortcutStore.shared.anyChanged || browser.prefs.usesSpaces, let combo = KeyCombo(event: event) {
             if let command = ShortcutStore.shared.customCommand(on: combo) {
                 if command.section == .spaces, !browser.prefs.usesSpaces { return false }
+                if command.id == "tabs.searchAll", !browser.prefs.usesSpaces { return false }
                 if command.section == .profiles, !Profiles.shared.several { return false }
                 if Command.split.contains(command.id), !browser.prefs.splitView { return false }
                 if Command.ai.contains(command.id), !browser.prefs.ai { return false }
@@ -2399,8 +2400,8 @@ struct ContentView: View {
             // Held down, ⌘K walks the list a step at a time; letting go of ⌘
             // takes wherever it stopped. Pressed afresh, it puts it away.
             browser.searchTabsKey()
-        case "k" where shifted:
-            // ⌘K across every space.
+        case "k" where shifted && browser.prefs.usesSpaces:
+            // ⌘K across every space. With spaces off, the page's.
             browser.searchAllTabsKey()
         case "s" where shifted:
             browser.toggleSidebar()

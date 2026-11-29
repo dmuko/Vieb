@@ -312,7 +312,7 @@ struct Omnibox: View {
                 } else if offer.pinned {
                     symbol("pin")
                 }
-                // ⌘⇧K's rows: the space each tab is in, as its dot wears it.
+                // ⇧⌘K's rows: the space each tab is in, as its dot wears it.
                 if let space = offer.space {
                     SpaceBadge(space: space)
                 }
@@ -393,7 +393,9 @@ private struct SpaceBadge: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: 140, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
+                // As wide as the name, up to that: a flexible frame left to
+                // itself took the whole 140 for "Work".
+                .fixedSize()
             if space.here {
                 Text("· here")
                     .font(.system(size: 11))

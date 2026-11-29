@@ -15,7 +15,7 @@ section becomes the notes on the GitHub release. See [FORK.md](FORK.md).
 
 ### Added
 
-- Search Tabs in All Spaces (⇧⌘K): ⌘K's list across the tabs of every space of the window's profile, with spaces on. Each row ends with its space's icon in the space's colour and its name, and the space on screen says "here". Typing a space's name finds its tabs, after the pages found by their own words; a pin kept in every space is offered once. Return or a click goes to that space and that tab, and a tab that closed while the list was up opens nowhere. Pressed over ⌘K's list, it widens that list to every space and keeps what was typed. Pages are never given ⇧⌘K first, as they never are ⌘K. `swift test --filter SearchAllSpacesTests`
+- Search Tabs in All Spaces (⇧⌘K): ⌘K's list across the tabs of every space of the window's profile, with spaces on. Each row ends with its space's icon in the space's colour and its name, and the space on screen says "here". Typing a space's name finds its tabs, after the pages found by their own words; a pin kept in every space is offered once. Return or a click goes to that space and that tab, and a tab that closed while the list was up opens nowhere. Pressed over ⌘K's list, it widens that list to every space and keeps what was typed. Pages are never given ⇧⌘K first, as they never are ⌘K; with spaces off, the key is the page's. `swift test --filter SearchAllSpacesTests`
 
 ## 1.0.22.2 — 2026-11-29
 
