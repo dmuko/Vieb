@@ -140,7 +140,7 @@ final class Bench {
     /// nothing of yours, and scripts set them up with a defaults write.
     @MainActor
     enum Consent {
-        private static let mark = SwitchMark(service: "com.officecommun.search.bench")
+        private static let mark = SwitchMark(service: "com.dmuko.wim.bench")
         static var given: Bool { mark.given }
         static func grant() { mark.grant() }
         static func revoke() { mark.revoke() }
@@ -3371,7 +3371,7 @@ final class Bench {
             // takes what the other wrote (ONLY: records whose names start
             // so), "stop". Test runs only.
             guard Store.testing else { answer(["error": "icloudpair only works on a --test run"]); return }
-            let suite = "com.officecommun.search.icloudpair.\(getpid())"
+            let suite = "com.dmuko.wim.icloudpair.\(getpid())"
             func state(_ extra: [String: Any] = [:]) -> [String: Any] {
                 var out: [String: Any] = ["joined": Bench.pair?.sync.joined ?? false,
                                           "records": (Bench.pair?.sync.ledger.values.keys.sorted() ?? [])]
@@ -4465,8 +4465,8 @@ final class Bench {
                 return
             }
             let items = NSApp.mainMenu?.items.first { $0.submenu?.title == "Window" }?.submenu?.items ?? []
-            guard let item = items.first(where: { $0.title == "Search" }), let action = item.action else {
-                answer(["error": "no Search item in the Window menu", "items": items.map(\.title)])
+            guard let item = items.first(where: { $0.title == Brand.name }), let action = item.action else {
+                answer(["error": "no \(Brand.name) item in the Window menu", "items": items.map(\.title)])
                 return
             }
             NSApp.sendAction(action, to: item.target, from: item)

@@ -6,7 +6,7 @@ Build first (`./build.sh`), then
     python3 Tests/mem_at_rest.py [--rounds 3] [--settle 30] [--welcomed] [--detail DIR] [--out FILE]
     python3 Tests/mem_at_rest.py --page [--typed] [--rounds 3] [--out FILE]
 
-MEM_APP=/path/to/Search.app measures another build (a copy kept for before/after).
+MEM_APP=/path/to/Wim.app measures another build (a copy kept for before/after).
 MEM_ENV="NAME=value …" adds to the app's environment.
 
 Memory (the default), the method of the browser comparison on the site: a
@@ -53,7 +53,7 @@ import split_view as sv  # noqa: E402
 sv.use("mem-at-rest")
 if os.environ.get("MEM_APP"):
     sv.APP = os.environ["MEM_APP"]
-EXE = os.path.join(sv.APP, "Contents/MacOS/Search")
+EXE = os.path.join(sv.APP, "Contents/MacOS/Wim")
 
 MEAS_C = r"""
 #include <libproc.h>

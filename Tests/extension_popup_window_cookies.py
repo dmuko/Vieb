@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import split_view as sv  # noqa: E402
 
 sv.use("popup-cookies")
-BUNDLE = "com.officecommun.search.popupcookies"
+BUNDLE = "com.dmuko.wim.popupcookies"
 work = Path(tempfile.mkdtemp(prefix="search-popup-cookies-"))
 SITE = f"http://127.0.0.1:{sv.srv.server_port}"
 
@@ -54,8 +54,8 @@ chrome.runtime.onMessage.addListener((m, s, reply) => { reply('awake'); });
 
 
 def probe_copy():
-    app = work / "Search.app"
-    shutil.copytree(Path(sv.ROOT, "build", "Search.app"), app, symlinks=True)
+    app = work / "Wim.app"
+    shutil.copytree(Path(sv.ROOT, "build", "Wim.app"), app, symlinks=True)
     subprocess.run(["/usr/libexec/PlistBuddy", "-c", f"Set :CFBundleIdentifier {BUNDLE}", str(app / "Contents/Info.plist")], check=True)
     (app / "Contents/embedded.provisionprofile").unlink(missing_ok=True)
     subprocess.run(["codesign", "-f", "-s", "-", "--entitlements", str(Path(sv.ROOT, "Search.entitlements")), "--deep", str(app)],

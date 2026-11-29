@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Sum a Time Profiler export: the main thread's samples, by function.
 
-`python3 Tests/perf_profile_sum.py OUT.trace [DSYM] [--top 40] [--match Search]`
+`python3 Tests/perf_profile_sum.py OUT.trace [DSYM] [--top 40] [--match Wim]`
 Exports the time-profile table, keeps the main thread, and prints the
 functions with the most inclusive and self samples (1 sample = 1 ms).
 Addresses in Search's own binary that came without a name are looked up
@@ -52,7 +52,7 @@ def main():
             name = f.get("name") or f.get("addr")
             binary = resolve(f.find("binary"))
             bname = binary.get("name") if binary is not None else ""
-            if (not f.get("name") or name.startswith("0x")) and bname == "Search" and binary is not None:
+            if (not f.get("name") or name.startswith("0x")) and bname == "Wim" and binary is not None:
                 unnamed[f.get("addr")] = binary.get("load-addr")
             frames.append((name, bname))
         if "Main Thread" not in tfmt and "main" not in tfmt.lower():
@@ -77,7 +77,7 @@ def main():
 
     def nm(k):
         m = re.match(r"(0x[0-9a-f]+) \[Search\]", k)
-        return (names.get(m.group(1), k) + " [Search]") if m else k
+        return (names.get(m.group(1), k) + " [Wim]") if m else k
     print(f"main thread samples: {total}")
     print("--- inclusive")
     for k, v in incl.most_common(top):

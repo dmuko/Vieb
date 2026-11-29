@@ -2,7 +2,7 @@
 """An extension's popup takes its content's size and follows it, in a hidden probe.
 
 Build first (`./build.sh debug`), then `python3 Tests/extension_popup_follow.py`.
-It runs a copy of build/Search.app under a bundle id of its own, hidden, in a
+It runs a copy of build/Wim.app under a bundle id of its own, hidden, in a
 world of its own; the copy, its WebKit folders and the world are removed
 afterwards.
 
@@ -33,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import split_view as sv  # noqa: E402
 
 sv.use("extension-popup-follow")
-BUNDLE = "com.officecommun.search.popupfollow"
+BUNDLE = "com.dmuko.wim.popupfollow"
 work = Path(tempfile.mkdtemp(prefix="search-popupfollow-"))
 
 ROWS = "Array.from({length: N}, (_, i) => '<li style=\"height:30px\">Row ' + i + '</li>').join('')"
@@ -54,8 +54,8 @@ setTimeout(() => rows(12), 5000);
 
 
 def probe_copy():
-    app = work / "Search.app"
-    shutil.copytree(Path(sv.ROOT, "build", "Search.app"), app, symlinks=True)
+    app = work / "Wim.app"
+    shutil.copytree(Path(sv.ROOT, "build", "Wim.app"), app, symlinks=True)
     subprocess.run(["/usr/libexec/PlistBuddy", "-c", f"Set :CFBundleIdentifier {BUNDLE}", str(app / "Contents/Info.plist")], check=True)
     (app / "Contents/embedded.provisionprofile").unlink(missing_ok=True)
     subprocess.run(["codesign", "-f", "-s", "-", "--entitlements", str(Path(sv.ROOT, "Search.entitlements")), "--deep", str(app)],

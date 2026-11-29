@@ -705,7 +705,7 @@ final class ICloudSyncTests: XCTestCase {
         sync.turnOn()
         XCTAssertFalse(sync.on)
         XCTAssertFalse(sync.isScheduled)
-        XCTAssertEqual(sync.summary(folderSyncOn: false, otherwise: "x"), "Needs a build of Search signed for iCloud")
+        XCTAssertEqual(sync.summary(folderSyncOn: false, otherwise: "x"), "Needs a build of Wim signed for iCloud")
     }
 
     func testTurningOffTakesOnlyThisMacsTabsAway() async {
@@ -1140,7 +1140,7 @@ final class ICloudSyncTests: XCTestCase {
     func testEveryAccountAnswerSaysWhyUnderTheSwitch() async {
         let expected: [(ICloudSync.Account, String)] = [
             (.signedOut, "Sign in to iCloud in System Settings"),
-            (.offForSearch, "Turn on iCloud for Search in System Settings › Apple Account › iCloud"),
+            (.offForSearch, "Turn on iCloud for Wim in System Settings › Apple Account › iCloud"),
             (.restricted, "iCloud is restricted on this Mac"),
             (.needsAttention, "Your Apple Account needs attention in System Settings"),
             (.unreachable, "Couldn't reach iCloud. Trying again."),

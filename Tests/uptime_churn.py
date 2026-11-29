@@ -3,7 +3,7 @@
 
 Build first (`./build.sh`), then
 `python3 Tests/uptime_churn.py [--cycles N] [--every K] [--out FILE]`
-UPTIME_APP=/path/to/Search.app measures another build.
+UPTIME_APP=/path/to/Wim.app measures another build.
 
 A hidden probe in a world of its own, SEARCH_MEASURE=1. N cycles (400 by
 default): a bench tab opens a local page with a title and an icon, goes

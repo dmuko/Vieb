@@ -12,7 +12,7 @@ import IOKit
 // are SYNC.md, here and in the Search-iOS repository, followed to the
 // letter: change it there and here, or not at all.
 //
-//   - CloudKit container iCloud.com.officecommun.search, the private
+//   - CloudKit container iCloud.com.dmuko.wim, the private
 //     database, one zone "Search", one record type "Item". CKSyncEngine.
 //   - A record's name says what it holds: device.<uuid> (one device's open
 //     tabs), pins.<space>, pinfolders.<space> (the folders a space's pinned
@@ -517,7 +517,7 @@ final class ICloudSync: ObservableObject {
         makeEngine: { owner, state in CloudKitEngine(owner: owner, state: state) }
     )
 
-    nonisolated static let containerID = "iCloud.com.officecommun.search"
+    nonisolated static let containerID = "iCloud.com.dmuko.wim"
     nonisolated static let zoneName = "Search"
     nonisolated static let recordType = "Item"
     nonisolated static let onKey = "icloud.sync"
@@ -560,7 +560,7 @@ final class ICloudSync: ObservableObject {
         switch account {
         case .signedIn, .unknown: return nil
         case .signedOut: return "Sign in to iCloud in System Settings"
-        case .offForSearch: return "Turn on iCloud for Search in System Settings › Apple Account › iCloud"
+        case .offForSearch: return "Turn on iCloud for Wim in System Settings › Apple Account › iCloud"
         case .restricted: return "iCloud is restricted on this Mac"
         case .needsAttention: return "Your Apple Account needs attention in System Settings"
         case .unreachable: return "Couldn't reach iCloud. Trying again."
@@ -1173,7 +1173,7 @@ final class ICloudSync: ObservableObject {
         problem = nil
     }
 
-    static let deletedElsewhere = "Off: Search's data was deleted from iCloud, on another device. Turn on to start again"
+    static let deletedElsewhere = "Off: Wim's data was deleted from iCloud, on another device. Turn on to start again"
 
     /// Why it is off, when it turned itself off.
     var offReason: String? { on ? nil : defaults.string(forKey: ICloudSync.offKey) }
@@ -1240,7 +1240,7 @@ final class ICloudSync: ObservableObject {
     func summary(folderSyncOn: Bool, otherwise: String) -> String {
         guard available else {
             // A signed build in a test run is a build that could: it says so.
-            return Store.testing && ICloudSync.entitled ? "Off in a test run" : "Needs a build of Search signed for iCloud"
+            return Store.testing && ICloudSync.entitled ? "Off in a test run" : "Needs a build of Wim signed for iCloud"
         }
         if folderSyncOn && !on { return "Turn off Sync Macs through a folder first" }
         guard on else { return offReason ?? otherwise }

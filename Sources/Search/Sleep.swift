@@ -327,7 +327,7 @@ final class KeptPicture: @unchecked Sendable {
     /// One folder for the run, emptied the first time it is asked for: a
     /// world of its own (a test run's) has a folder of its own.
     private static let folder: URL? = {
-        let name = "com.officecommun.search.sleeping" + (Store.world.map { "." + $0 } ?? "")
+        let name = "com.dmuko.wim.sleeping" + (Store.world.map { "." + $0 } ?? "")
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(name, isDirectory: true)
         try? FileManager.default.removeItem(at: folder)
         do {

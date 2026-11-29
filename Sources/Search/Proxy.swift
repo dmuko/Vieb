@@ -98,7 +98,7 @@ struct ProxySettingsValue: Codable, Equatable {
 /// value, a log line or an error. A test run keeps it in memory and leaves
 /// the real keychain alone.
 enum ProxySecret {
-    private static let service = "com.officecommun.search.proxy"
+    private static let service = "com.dmuko.wim.proxy"
     private static let account = "global"
     /// A test run's, gone when it quits, as AIKeys keeps its own.
     nonisolated(unsafe) private static var rehearsal: String?
@@ -131,12 +131,12 @@ enum ProxySecret {
         item[kSecValueData as String] = Data(password.utf8)
         item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         item[kSecAttrSynchronizable as String] = false
-        item[kSecAttrLabel as String] = "Search — proxy password"
+        item[kSecAttrLabel as String] = "Wim — proxy password"
         let status = SecItemAdd(item as CFDictionary, nil)
         guard status == errSecSuccess else {
             throw NSError(domain: NSOSStatusErrorDomain, code: Int(status), userInfo: [
                 NSLocalizedDescriptionKey: status == errSecMissingEntitlement
-                    ? "This copy of Search can't keep a password in the keychain."
+                    ? "This copy of Wim can't keep a password in the keychain."
                     : "The proxy password couldn't be kept in the keychain (\(status)).",
             ])
         }
@@ -344,7 +344,7 @@ struct ProxySettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Line("Send everything through a proxy", draft.mode == .system ? "Off: Search follows the Mac's own network settings." : note) {
+            Line("Send everything through a proxy", draft.mode == .system ? "Off: Wim follows the Mac's own network settings." : note) {
                 Picker("Proxy", selection: $draft.mode) {
                     ForEach(ProxySettingsValue.Mode.allCases) { Text($0.title).tag($0) }
                 }

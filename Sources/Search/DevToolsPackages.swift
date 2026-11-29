@@ -102,7 +102,7 @@ struct DevToolsOffer: Equatable, Identifiable {
 @MainActor
 final class DevToolsPackages: ObservableObject {
     static let shared = DevToolsPackages()
-    nonisolated static let identifierPrefix = "com.officecommun.search.devtools."
+    nonisolated static let identifierPrefix = "com.dmuko.wim.devtools."
 
     enum State: Equatable {
         case idle
@@ -662,7 +662,7 @@ final class DevToolsHostBridge: NSObject, SearchDevToolsHost {
     lazy var defaults: UserDefaults = UserDefaults(suiteName: Self.suite(id)) ?? DevToolsMemoryDefaults()
 
     nonisolated static func suite(_ id: String) -> String {
-        let base = Store.testing ? "com.officecommun.search.test.\(Store.world ?? "test")" : (Bundle.main.bundleIdentifier ?? "com.officecommun.search")
+        let base = Store.testing ? "com.dmuko.wim.test.\(Store.world ?? "test")" : (Bundle.main.bundleIdentifier ?? "com.dmuko.wim")
         return "\(base).devtools.\(id)"
     }
 
@@ -859,9 +859,9 @@ struct DevToolsPackageList: View {
                 }
             }
         case .removedLoaded:
-            Line(offer.name, "Removed. Restart Search to unload it.") { Pill("Restart") { Updater.shared.relaunch() } }
+            Line(offer.name, "Removed. Restart Wim to unload it.") { Pill("Restart") { Updater.shared.relaunch() } }
         case .updatedLoaded:
-            Line(offer.name, "Updated. Restart Search to use the new version.") { Pill("Restart") { Updater.shared.relaunch() } }
+            Line(offer.name, "Updated. Restart Wim to use the new version.") { Pill("Restart") { Updater.shared.relaunch() } }
         case .idle:
             Line(offer.name + (installed.map { " \($0.offer.display)" } ?? ""), "\(offer.summary)\(adds)\n\(version)") {
                 HStack(spacing: 6) {

@@ -38,7 +38,7 @@ final class Links: NSObject, NSApplicationDelegate {
         askingToQuit = true
         defer { askingToQuit = false }
         let alert = NSAlert()
-        alert.messageText = "Quit Search?"
+        alert.messageText = "Quit Wim?"
         alert.informativeText = "Your windows and tabs will close."
         alert.addButton(withTitle: "Quit").keyEquivalent = ""
         let cancel = alert.addButton(withTitle: "Cancel")
@@ -560,11 +560,24 @@ final class Links: NSObject, NSApplicationDelegate {
     /// Mail, that already knows what build this is. The person still reads
     /// it and presses send themselves — nothing here sends anything.
     static func writeFeedback() {
+        // Wim's feedback goes to its own repository's issues, in a tab,
+        // never to Office Commun's address (Brand.swift).
+        if !Brand.offersUpstream {
+            var issue = URLComponents(url: Brand.issues, resolvingAgainstBaseURL: false)
+            issue?.queryItems = [URLQueryItem(name: "body", value: "\n\n—\n\(Brand.name) \(Updater.version), build \(Updater.build), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")]
+            guard let url = issue?.url else { return }
+            MainActor.assumeIsolated {
+                if Store.testing { Mail.seen.append("feedback: " + url.absoluteString) }
+                land(url)
+                comeForward()
+            }
+            return
+        }
         var text = URLComponents()
         text.scheme = "mailto"
         text.path = "hello@searchbrowser.app"
         text.queryItems = [
-            URLQueryItem(name: "subject", value: "Search feedback — \(Updater.version) (\(Updater.build))"),
+            URLQueryItem(name: "subject", value: "Wim feedback — \(Updater.version) (\(Updater.build))"),
             URLQueryItem(name: "body", value: "\n\n—\nSearch \(Updater.version), build \(Updater.build), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"),
         ]
         guard let url = text.url else { return }

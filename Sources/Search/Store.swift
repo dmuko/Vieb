@@ -25,7 +25,7 @@ enum Store {
     private static let fromBuildFolder = Bundle.main.executablePath?.contains("/.build/") == true
 
     /// Which test world a test run lives in. SEARCH_PROBE=1, or a run from
-    /// the build folder, is the test world, "Search (test)". SEARCH_PROBE=
+    /// the build folder, is the test world, "Wim (test)". SEARCH_PROBE=
     /// <name> is a world of its own, "Search (<name>)", with settings and
     /// WebKit stores of its own: two sessions testing at once, or a
     /// measurement that needs a browser nobody has installed anything in,
@@ -174,7 +174,7 @@ enum Store {
     /// differ from stores made by identifier in how long extension workers
     /// are let live.
     static var ownContainer: Bool {
-        (Bundle.main.bundleIdentifier ?? "") != "com.officecommun.search"
+        (Bundle.main.bundleIdentifier ?? "") != "com.dmuko.wim"
     }
 
     /// The fixed identifiers of a test world's WebKit stores: 1 for websites,
@@ -196,13 +196,21 @@ enum Store {
     /// kept — the session, the pins, the history, what is hidden on each site
     /// — moves to the new name the first time the new name runs, and the
     /// settings are copied across. Nothing is left to be lost.
+    ///
+    /// Wim, the fork, keeps its own folder beside Search's. The first time
+    /// Wim runs, what Search kept is copied over, not moved: Search may still
+    /// be installed and in use.
     static let folder: URL = {
         let support = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let home = support.appendingPathComponent(world.map { "Search (\($0))" } ?? "Search", isDirectory: true)
+        let home = support.appendingPathComponent(world.map { "\(Brand.name) (\($0))" } ?? Brand.name, isDirectory: true)
         if !testing {
-            let old = support.appendingPathComponent("Office Browser", isDirectory: true)
             let files = FileManager.default
+            let search = support.appendingPathComponent("Search", isDirectory: true)
+            let old = support.appendingPathComponent("Office Browser", isDirectory: true)
+            if !files.fileExists(atPath: home.path), files.fileExists(atPath: search.path) {
+                try? files.copyItem(at: search, to: home)
+            }
             if !files.fileExists(atPath: home.path), files.fileExists(atPath: old.path) {
                 try? files.moveItem(at: old, to: home)
             }
@@ -235,12 +243,29 @@ enum Store {
             carryOver(into: .standard)
             return .standard
         }
-        let suite = world == "test" ? "com.officecommun.search.test" : "com.officecommun.search.test.\(world ?? "")"
+        let suite = world == "test" ? "com.dmuko.wim.test" : "com.dmuko.wim.test.\(world ?? "")"
         return UserDefaults(suiteName: suite) ?? .standard
     }()
 
+    /// Search's defaults, read once and copied under Wim's bundle id, so
+    /// the first Wim keeps the settings the fork had while it was Search.
+    private static func carryOverFromSearch(into fresh: UserDefaults) {
+        guard !fresh.bool(forKey: "carriedFromSearch"),
+              let old = UserDefaults(suiteName: "com.officecommun.search")
+        else { return }
+        for (key, value) in old.persistentDomain(forName: "com.officecommun.search") ?? [:]
+        where fresh.object(forKey: key) == nil && !key.hasPrefix("NS") && !key.hasPrefix("Apple") {
+            fresh.set(value, forKey: key)
+        }
+        if let frame = old.string(forKey: "NSWindow Frame search") {
+            fresh.set(frame, forKey: "NSWindow Frame search")
+        }
+        fresh.set(true, forKey: "carriedFromSearch")
+    }
+
     /// The old bundle's defaults, read once and written under the new one.
     private static func carryOver(into fresh: UserDefaults) {
+        carryOverFromSearch(into: fresh)
         guard !fresh.bool(forKey: "carried"),
               let old = UserDefaults(suiteName: "com.driceroland.officebrowser")
         else { return }

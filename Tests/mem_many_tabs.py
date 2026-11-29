@@ -3,7 +3,7 @@
 
 Build first (`./build.sh`), then
 `python3 Tests/mem_many_tabs.py [N ...] [--rounds R] [--idle S] [--heap] [--vmmap] [--dir D] [--out FILE]`.
-PERF_APP=/path/to/Search.app times another build (a copy kept for before/after).
+PERF_APP=/path/to/Wim.app times another build (a copy kept for before/after).
 
 The world is perf_many_tabs.py's (three spaces, pins, groups, local pages),
 started hidden the same way. Per N: the app's footprint (phys_footprint, as

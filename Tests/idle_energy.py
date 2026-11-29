@@ -7,7 +7,7 @@ Build first (`./build.sh`), then
 `--bitwarden` installs Bitwarden from the store first (signed out, never touched; Search only).
 `--youtube VIDEO` adds a YouTube watch tab (needs the network), muted at the source (the tab, the player,
 the element: nothing plays until all three say muted) and asked to play; the result says whether it did.
-IDLE_APP=/path/to/Search.app measures another build (a copy kept for before/after).
+IDLE_APP=/path/to/Wim.app measures another build (a copy kept for before/after).
 
 A hidden probe in a world of its own (split_view.py's harness) opens N tabs
 of quiet local articles through the bench, lets the app settle, and samples
