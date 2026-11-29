@@ -341,6 +341,8 @@ toimivaksi kytkin pois päältä.
 | 8 | Kartoitukset | `map`/`unmap`-kenttä, Vimium-nimet |
 | 9 | Spacet | `gn`/`gp`, `h`/`l` välilehtilistassa (kohta 10) |
 | 10 | Leader | `<leader>`, which-key-vihje, `<leader> s` ja `<leader> t` -valikot, `<leader><leader>` (kohta 11) |
+| 11 | Komentorivi | `:`, komentotila osoitekentässä, Tab-täydennys, parametriohjeet, omat komennot, Vim- ja valikkokomennot nimeltä, komentohistoria (kohta 12) |
+| 12 | `:set` | Jokainen asetus nimeltä, arvojen täydennys, kattavuustesti (kohta 12.6) |
 
 ## 10. Spacet (vaihe 9)
 
@@ -662,3 +664,288 @@ unmap <leader><leader>
    kartoitukset eivät nyt tunne.
 3. **Sivujen oma Space** (esim. YouTuben tauko) toimii enää vain
    `i`-tilassa, kuten muutkin Vimin näppäimet (kohta 8.5).
+
+## 12. Komentotila (vaiheet 11 ja 12)
+
+Tila: **hyväksytty** · 2026-11-29 · haara `vim-command-spec` ·
+haastattelun päätökset kohdassa 12.9
+
+Vimin ja Viebin tapaan `:` avaa komentorivin. Erillistä riviä ikkunan
+alareunaan ei tehdä: komentorivi on sama kenttä kuin ⌘T:n ja ⌘L:n, uudessa
+tilassa samaan tapaan kuin ⌘K:n vaihdin ja `b`:n kirjanmerkkikenttä. Lista
+kentän alla näyttää täydennykset, ja sen yläpuolella on parametriohje.
+
+```
+:tabn⇥            →  :tabnew␣          (yksi ehdokas: täydentyy, perään välilyönti)
+:tabnew git⇥      →  :tabnew github.com/dmuko/Wim   (osoitekentän omat ehdotukset)
+:b lin⇥           →  :buffer Linear    (avoimet välilehdet kuten ⌘K:ssa)
+:set vim.h⇥       →  :set vim.hints=   (ohjeessa nykyinen arvo ja selitys)
+```
+
+### 12.1 Avaaminen ja sulkeminen
+
+- **`:` NORMALissa** ajaa uuden komennon `enterCommandMode` (kartoitettava,
+  `map ö enterCommandMode`). Kenttä nousee sivun päälle kuten ⌘L:llä, mutta
+  tyhjänä. Suomalaisella näppäimistöllä `:` on ⇧. ja luetaan kirjoitettuna
+  merkkinä kuten muutkin (4.3).
+- **`:` kentän ensimmäisenä merkkinä** vaihtaa minkä tahansa osoitekentän
+  (⌘T, ⌘L, tyhjän välilehden kenttä, osoiterivi) komentotilaan. `:` ei jää
+  kenttään, vaan siitä tulee merkki kentän alkuun (12.2). ⌘K:n vaihtimessa ja
+  kirjanmerkkikentässä `:` kirjoittuu tavallisena merkkinä.
+- Molemmat toimivat vain, kun Vim-näppäimet ovat päällä (`prefs.vimKeys`).
+  Osoite ei ala koskaan `:`-merkillä, joten kytkin pois päältä kenttä toimii
+  kuten ennenkin.
+- **Esc** sulkee komentorivin, myös silloin kun kentässä on tekstiä (Vimin
+  tapaan). Tyhjän välilehden kenttä palaa osoitekentäksi.
+- **⌫ tyhjässä kentässä** poistaa `:`-merkin ja palauttaa tavallisen
+  osoitekentän, kuten ⌫ poistaa nyt sivustohaun merkin (`siteChip`).
+- **⌘-näppäimet** (⌘T, ⌘L, ⌘K) vaihtavat kentän omaan tilaansa kuten nyt
+  `bookmarksField`.
+
+### 12.2 Kenttä
+
+- `Browser`iin tulee `@Published var commanding = false` samaan tapaan kuin
+  `summoning`. Se nollautuu `editing`in mukana (`didSet`), ja `edit()`,
+  `launch()` ja `summon()` nollaavat sen kuten `bookmarksField`in.
+- Kentän alussa on merkki `:` sivustohakumerkin paikalla ja samalla
+  piirrolla (Omnibox.swift:137). Placeholder on "Command", ja VoiceOverille
+  `FieldMode`en tulee `.command` ("Command line").
+- `guess()` saa haaran ennen `onlyBookmarks`ia: `offers` ja parametriohje
+  (`typing.hint`) tulevat `VimCommandLine.offers(for:in:)`ilta. Mitään ei
+  kysytä hakukoneelta, paitsi `:open`- ja `:tabnew`-osoitteille (12.4).
+- `submit()` saa haaran alkuun: `VimCommandLine.run(typed, in:)`. Return ajaa
+  aina sen, mitä kentässä lukee. Listan rivi on jo kentässä, koska Tab ja
+  nuolet kirjoittavat sen sinne (12.3).
+- Virhe (tuntematon komento, puuttuva tai väärä parametri): kenttä
+  värähtää (`refusals += 1`), ja viesti näkyy listan paikalla (sama paikka
+  kuin `switcherNote`): "Not a command: foo", "set: vim.keys is on or off".
+  Kenttä jää auki tekstin kanssa, jotta sen voi korjata. Tässä poiketaan
+  Vimistä, joka sulkee rivin.
+- Onnistunut komento sulkee kentän ja tallentaa rivin historiaan (12.5).
+  Komento, joka avaa oman näkymänsä (`:open` ilman osoitetta, `:help`),
+  hoitaa kentän itse.
+
+### 12.3 Täydennys (Vimin wildmenu)
+
+Lista näyttää ehdokkaat koko ajan sille sanalle, jossa kursori on:
+komennon nimelle tai parametrille.
+
+| Näppäin | Toiminto |
+|---|---|
+| Tab | kirjoittaa kenttään seuraavan ehdokkaan sanan paikalle ja korostaa sen rivin; ensimmäinen Tab ottaa ensimmäisen |
+| ⇧Tab | edellinen ehdokas |
+| ↓ ↑, ⌃J ⌃K, ⌃N ⌃P | samoin kuin Tab ja ⇧Tab |
+| merkki | jatkaa kirjoitusta täydennetyn sanan perään, ja lista lasketaan uudestaan |
+| välilyönti | hyväksyy sanan; lista vaihtuu seuraavan parametrin ehdokkaisiin |
+| Return | ajaa kentän rivin |
+
+- **Yksi ehdokas:** Tab täydentää sen ja lisää perään välilyönnin, jos
+  komento ottaa parametrin. `:tabn⇥` → `:tabnew␣`.
+- Kierto palaa listan lopusta alkuun. Kun kierron aikana kirjoitetaan
+  merkki, kierto loppuu ja ehdokkaat lasketaan kentän tekstistä.
+- Tab-näppäin kulkee jo nyt `App.swift`in koukun kautta
+  (`browser.walk(±1)`, App.swift:2183). Komentotilassa sama haara kutsuu
+  `browser.completeCommand(±1)`:tä, joka kirjoittaa ehdokkaan kenttään
+  `completed`in kautta kuten ⌘L:n osoite (`want != synced`,
+  Omnibox.swift:628). `Coordinator`iin ei tarvita muutoksia.
+- Harmaata päätettä (`ending`) ei käytetä komentotilassa, jotta Tab tekee
+  aina saman asian.
+- **Komennon nimet** täsmätään alusta (`tabn` → `tabnew`, `tabnext`) ja
+  sitten sanojen alusta ja `Fuzzy.abbreviates`illa kuten
+  `AddressCommand.listed`: `pin tab` löytää `togglePinTab`in, `reader`
+  valikkokomennon Reader View. Rivillä on nimi, otsikko ja näppäin
+  (`⇧⌘R`, Vim-näppäin kuten `gt`).
+- Ehdokkaita näytetään enintään 10, kuten kirjanmerkkikentässä.
+
+### 12.4 Komennot ja parametriohjeet
+
+Rivi jäsennetään: ensimmäinen sana on komento, loput ovat parametreja
+välilyönnein erotettuina. Viimeinen parametri ottaa rivin loppuosan, joten
+`:open hello world` hakee kahta sanaa. Lainausmerkkejä ei tarvita.
+
+Kun komento tunnistetaan, listan yläpuolelle tulee **parametriohje**: yksi
+rivi, jossa on komennon muoto, kirjoitettavana oleva parametri korostettuna
+(aksenttiväri, lihavointi) ja lyhyt selitys.
+
+```
+tabnew [address]   Open a new tab, with an address or words to search for
+       ^^^^^^^^^
+```
+
+`:set`issa ohjeessa ovat lisäksi asetuksen nykyinen arvo ja sen
+`SettingsItem.detail` (12.6).
+
+Komentoja on kolmenlaisia. Ne ovat samassa listassa, ja jos nimet
+törmäävät, ylempi voittaa.
+
+**1. Omat komennot** Vimin ja Viebin nimillä. Lyhenteet ovat Vimin.
+
+| Komento | Lyhenteet | Parametri ja täydennys | Toteutus |
+|---|---|---|---|
+| `open {address}` | `o`, `e`, `edit` | osoitekentän omat ehdotukset (`placeOffers`), samat kuin ⌘L:ssä | `destination(for:)` ja `goFromField` tähän välilehteen |
+| `tabnew [address]` | `tabe`, `tabopen` | sama | uusi välilehti; ilman parametria `browser.launch()` |
+| `buffer {tab}` | `b` | avoimet välilehdet (`openPages(matching:)`, ⌘K:n lista); numero on paikka `tabOrder`issa, alkaen 1:stä | `browser.select(tab)` |
+| `close` | `q`, `quit`, `tabclose` | – | `browser.closeFront()` |
+| `tabnext`, `tabprevious` | `tabn`, `tabp` | – | `browser.step(±1)` |
+| `reload`, `back`, `forward` | `r` | – | kuten `r`, `H`, `L` |
+| `space {space}` | – | spacet (`everySpace`), profiilin nimi rivillä, kun profiilit ovat samassa ikkunassa | `goToSpace` / `switchSpace(to:)` kuten `<leader>s` |
+| `spacenew` | – | – | `browser.askForSpace()` |
+| `pin`, `mute` | – | – | kiinnittää / mykistää etualan välilehden (vaihto) |
+| `split [address]` | `vsplit` | kuten `open` | Tabs › Split Current Page; osoitteen kanssa uusi pari |
+| `bookmarks`, `history`, `downloads` | – | – | paneelit kuten `AddressCommand` |
+| `settings [page \| setting]` | – | Asetusten sivut nimeltä ja jokainen asetus (12.6) | avaa Asetukset sivulta; asetuksella valittuna on sen rivi (`VimList.selected`) |
+| `set {setting}[=value]` | `se` | kohta 12.6 | kohta 12.6 |
+| `help [command]` | `h` | komennot | `?`-ohje; komennon kanssa ohje siihen kohtaan |
+
+Kaikki komennot toimivat etualan välilehteen, ja jaetussa näkymässä
+korostettuun ruutuun, kuten Vim-näppäimet.
+
+**2. Vim-näppäinten komennot** Vimiumin nimillä (`VimCommand.allCases`):
+`:scrollToBottom`, `:LinkHints.activateMode`, `:nextSpace`. Parametreja ei
+ole. Nimi luetaan väärillä isoilla kirjaimilla kuten kartoituksissa. Rivillä
+näkyy komennon `title` ja sen nykyinen näppäin kartoituksen jälkeen.
+`enterCommandMode` ja `showHelp` ovat mukana, vaikka ne avaavat näkymän.
+
+**3. Valikkokomennot** (`Command.all`) tunnisteellaan: `:view.reader`,
+`:file.print`. Parametreja ei ole. Tarjolla ovat vain ne, joita
+`AddressCommand.offers` tarjoaa nytkin, eli valikossa käytössä olevat.
+Tunniste on vakaa eikä muutu otsikon mukana, ja täydennys löytää komennon
+otsikon sanoilla, joten tunnistetta ei tarvitse kirjoittaa. Muutamalle on
+omat lyhyet nimet: `print`, `reader`, `devtools`, `pip`, `hide`.
+
+Komennot ovat taulukossa `VimCommandLine.commands`. Jokaisella on nimi,
+lyhenteet, parametrit (nimi, pakollinen vai ei, täydennyslähde), otsikko,
+saatavuus (`available(in:)`, kuten `AddressCommand`) ja `run`.
+
+### 12.5 Historia
+
+- Onnistuneet rivit tallennetaan, enintään 100, uusin ensin, ilman
+  peräkkäisiä toistoja (`Store.settings`, avain `vim.commandHistory`).
+  Yksityisen välilehden rivejä ei tallenneta.
+- **Tyhjä komentorivi** näyttää listassa viimeisimmät rivit. Tab, ↓ tai ⌃J
+  kirjoittaa rivin kenttään ja Return ajaa sen. Tämä on sama kuin ⌘T:n
+  viimeisimmät paikat (`recentInNewTab`).
+- Kun kenttään on kirjoitettu jotain, historian rivit, jotka alkavat
+  samalla, tulevat täydennysten alle omana ryhmänään.
+
+### 12.6 `:set` (vaihe 12)
+
+Jokainen Asetusten rivi, jolla on säädin, on muutettavissa nimellä.
+
+**Nimet** ovat `SettingsItem.id`t: `vim.keys`, `tabs.layout`, `glass`.
+Ne ovat jo vakaita, koska bench ja `Tests/settings_layout.py` käyttävät
+niitä. Täydennys löytää asetuksen myös otsikon ja `words`ien sanoilla
+(`SettingsIndex.find`), joten `:set dark⇥` löytää Light and dark -ryhmän
+asetukset. Rivillä on nimi, otsikko ja nykyinen arvo.
+
+**Muoto** on Vimin:
+
+| Rivi | Kytkin | Valinta, luku, teksti |
+|---|---|---|
+| `set name` | päälle | näyttää arvon ohjeessa |
+| `set noname` | pois | virhe |
+| `set name!` | vaihtaa | seuraava vaihtoehto |
+| `set name?` | näyttää arvon | näyttää arvon |
+| `set name=value` | `on`/`off`/`true`/`false` | arvo |
+| `set name&` | oletus | oletus |
+
+`=`-merkin jälkeen lista näyttää arvot: kytkimelle `on` ja `off`,
+valinnalle vaihtoehdot nimillään (`rawValue`) ja otsikoillaan (`title`),
+luvulle sallitun välin ohjeessa. Ohjeessa on aina nykyinen arvo. Useampi
+asetus samalla rivillä (`set a b=c`) ajetaan järjestyksessä, ja ensimmäinen
+virhe pysäyttää.
+
+**Toteutus:** uusi `VimSet.swift`, jossa on taulukko
+`VimSet.settings: [String: VimSetting]`. Jokainen rivi on yksi
+`SettingsItem.id` ja tyypitetty kahva Preferencesiin:
+
+```swift
+enum VimSetting {
+    case toggle(ReferenceWritableKeyPath<Preferences, Bool>)
+    case choice(get: (Preferences) -> String, set: (Preferences, String) -> Bool, values: [(name: String, title: String)])
+    case number(ReferenceWritableKeyPath<Preferences, Double>, ClosedRange<Double>)
+    case text(ReferenceWritableKeyPath<Preferences, String>)
+    /// Ei muutettavissa rivillä: avaa Asetukset sen kohdalta.
+    case settingsOnly(reason: String)
+}
+```
+
+- Arvo kirjoitetaan **samaan Preferencesin ominaisuuteen kuin Asetusten
+  säädin** (Settings.swift, `case "vim.keys": Switch(on: $prefs.vimKeys)`),
+  jolloin `didSet` hoitaa tallennuksen ja sivuvaikutukset samoin. Kun säädin
+  tekee muutakin kuin kirjoittaa arvon, rivi käyttää samaa funktiota
+  (`SettingsIndex.apply`in yhdistetyt säätimet).
+- `.settingsOnly`: rivit, jotka kysyvät jotain tai avaavat paneelin
+  (Sync with iCloud, oletusselain, kansion valinta, Bring things over,
+  hakusanat, reitit). `:set icloud` avaa Asetukset sen rivin kohdalta ja
+  sanoo syyn. Rivit, joilla ei ole säädintä (`.note`), eivät ole mukana.
+- Asetus, joka ei nyt vaikuta (`parent` pois päältä, `SettingsIndex.applies`),
+  on mukana mutta himmeänä, ja ohjeessa lukee "No effect while … is off".
+- Taulukko kirjoitetaan käsin. Settings.swift-tiedostoa ei muuteta, jotta
+  upstreamin yhdistäminen pysyy helppona. **Kattavuustesti** (12.8) pitää
+  taulukon ajan tasalla: jokainen `SettingsIndex.items`-rivi, jolla on
+  säädin, on taulukossa, myös `.settingsOnly`na. Kun upstream lisää
+  asetuksen, testi kaatuu ja kertoo rivin nimen.
+
+### 12.7 Muutokset
+
+- **`VimCommandLine.swift`** (uusi): jäsennin, komentotaulukko
+  (`VimCommandLine.commands`), täydennykset ja parametriohje
+  (`offers(for:in:)`), `run`, historia, wildmenun kiertotila.
+- **`VimSet.swift`** (uusi, vaihe 12): `VimSetting`, asetustaulukko,
+  `:set`in jäsennys ja arvojen täydennys.
+- **`Vim.swift`**: `enterCommandMode` (`VimCommand`, oletus `:`, `title`,
+  ryhmä Opening), ohjeeseen ryhmä Commands.
+- **`Browser.swift`**: `commanding`, haarat `guess()`issa, `submit()`issa,
+  `dismiss()`issa ja `walk()`issa, `completeCommand(_:)`, `FieldMode.command`.
+- **`Omnibox.swift`**: `:`-merkki, placeholder, parametriohjeen rivi
+  listan yläpuolella, `:` ensimmäisenä merkkinä `controlTextDidChange`ssa,
+  ⌫ tyhjässä kentässä.
+- **`History.swift`**: `Suggestion.Kind.line(…)` komentorivin ehdokkaille
+  (nimi, otsikko, näppäin), kuten `.command`.
+- **`App.swift`**: Tab-haara (App.swift:2183) kutsuu komentotilassa
+  `completeCommand`ia.
+- **`FieldState`**: `@Published var hint: CommandHint?`.
+- **`SettingsIndex.swift`**: hakusanat "command", "ex", ":set".
+- `docs/VIM.md` kohdat 5 ja 6, `CHANGELOG.md` Unreleased.
+
+### 12.8 Testit
+
+- **VimTests** (vaihe 11): jäsennys (komento, parametrit, viimeinen ottaa
+  loput, ylimääräiset välilyönnit). Nimien täsmäys: tarkka, lyhenne,
+  alku, sanat, ei mitään. Kolmen lähteen järjestys ja törmäykset.
+  Wildmenu: Tab ja ⇧Tab kiertävät, yksi ehdokas lisää välilyönnin, merkki
+  lopettaa kierron. Parametriohjeen korostettu parametri jokaisessa
+  kohdassa. `:` kentän alussa vain Vim-näppäimet päällä. Historia: ei
+  toistoja, raja 100, yksityinen ei tallennu.
+- **VimTests** (vaihe 12): `set x`, `nox`, `x!`, `x?`, `x=on`, `x&`,
+  valinnan `x=value` ja virheet. Useampi asetus rivillä. **Kattavuus:**
+  jokainen säätimellinen `SettingsIndex.items`-rivi on `VimSet.settings`issä,
+  eikä taulukossa ole nimiä, joita ei ole `SettingsIndex`issä.
+- **vim_command.py** (bench): `:` avaa komentorivin sivun päälle, `tabn`
+  ja Tab → `tabnew `, Return avaa välilehden. `:b` ja välilehden nimi
+  vaihtaa siihen. ⌘T:n kenttään `:` vaihtaa tilan, ⌫ palauttaa. Tuntematon
+  komento värähtää ja jättää kentän auki. `:set vim.hints=asdf` muuttaa
+  asetuksen (bench `settings`). Tyhjä rivi näyttää historian. Vim-näppäimet
+  pois: `:` kirjoittuu kenttään tavallisena merkkinä.
+
+### 12.9 Haastattelun päätökset
+
+| Kysymys | Päätös |
+|---|---|
+| Avaus | `:` NORMALissa ja `:` minkä tahansa osoitekentän ensimmäisenä merkkinä |
+| `:` ilman Vim-näppäimiä | Ei. Komentorivi on vain Vim-tilassa (`prefs.vimKeys`). Kytkin pois päältä `:` kirjoittuu kenttään tavallisena merkkinä. |
+| Komennot v1:ssä | Omat Vim/Vieb-nimiset komennot parametreineen, kaikki Vim-näppäinten komennot Vimiumin nimillä ja valikkokomennot |
+| Valikkokomentojen nimet | Tunnisteet (`view.reader`, `file.print`), koska ne ovat vakaita. Täydennys löytää ne otsikon sanoilla. |
+| `:set` | Kaikki asetukset (oma vaihe 12) |
+| `:set`in nimet | `SettingsItem.id`t (`vim.keys`, `tabs.layout`), samat kuin benchissä ja `settings_layout.py`:ssä |
+| Tab | Vimin wildmenu: Tab kirjoittaa seuraavan ehdokkaan kenttään, ⇧Tab edellisen |
+| `:map` / `:unmap` | Myöhemmin (12.10) |
+
+### 12.10 Myöhemmin
+
+1. **`:map` ja `:unmap` riviltä**, kirjoittaen kartoituskenttään
+   (`vim.maps`).
+2. **Komentorivi alareunassa** Vimin tapaan jätetään pois, koska kenttä on
+   sama kuin ⌘T:n. Jos osoiterivi on käytössä (`addressLine`), komentorivi
+   nousee siihen kuten ⌘L.
