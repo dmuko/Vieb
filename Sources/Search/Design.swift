@@ -120,6 +120,58 @@ extension EnvironmentValues {
     }
 }
 
+/// The Mac's Increase contrast (System Settings › Accessibility › Display),
+/// followed as it changes. SwiftUI's colorSchemeContrast says it too, but a
+/// window given an appearance of its own (Settings › Appearance) may not be
+/// told, so the system's say-so is read as well.
+@MainActor
+final class IncreasedContrast: ObservableObject {
+    static let shared = IncreasedContrast()
+
+    /// A test run's stand-in for the Mac's setting, so a picture doesn't
+    /// depend on how the Mac running it is set. `refresh()` after setting it.
+    nonisolated(unsafe) static var testOverride: Bool?
+
+    @Published private(set) var on: Bool
+
+    private init() {
+        on = Self.system
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { IncreasedContrast.shared.refresh() }
+        }
+    }
+
+    private static var system: Bool {
+        testOverride ?? NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+    }
+
+    func refresh() {
+        let now = Self.system
+        if now != on { on = now }
+    }
+}
+
+/// The tab in front, with Increase contrast on: a firmer grey and an edge of
+/// ink around it, laid over its usual ground, so it stands clear of the
+/// others (idea 1443: its faint grey all but vanished among them). Nothing
+/// at all with the setting off, so the usual look is untouched.
+struct LiveContrastEdge: View {
+    @Environment(\.colorSchemeContrast) private var contrast
+    @ObservedObject private var system = IncreasedContrast.shared
+    let radius: CGFloat
+
+    var body: some View {
+        if contrast == .increased || system.on {
+            let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+            shape
+                .fill(Palette.ink.opacity(0.08))
+                .overlay(shape.strokeBorder(Palette.ink.opacity(0.85), lineWidth: 1.5))
+                .allowsHitTesting(false)
+        }
+    }
+}
+
 /// Light, dark, or the Mac's own — the one choice that colours everything.
 enum Look: String, CaseIterable, Identifiable {
     case light, dark, system
@@ -309,20 +361,39 @@ struct EdgeGrip: View {
 /// The view lets clicks through to the SwiftUI drag under it.
 struct ResizeEdgeCursor: NSViewRepresentable {
     let hover: (Bool) -> Void
+    /// Changes each time the edge is let go: a pull is a drag, and AppKit
+    /// sends no exit for a pointer that leaves while a button is down, so
+    /// the pill stayed lit after a resize until the pointer came back and
+    /// left. At each release the view asks where the pointer really is.
+    var release = 0
 
     func makeNSView(context: Context) -> EdgeCursorView {
         let view = EdgeCursorView()
         view.hover = hover
+        view.released = release
         return view
     }
 
     func updateNSView(_ view: EdgeCursorView, context: Context) {
         view.hover = hover
+        if view.released != release {
+            view.released = release
+            view.resync()
+        }
     }
 
     final class EdgeCursorView: NSView {
         var hover: ((Bool) -> Void)?
-        private var inside = false
+        var released = 0
+        private(set) var inside = false
+
+        /// Whether the pointer is on the edge, from where it really is
+        /// (`pointer`, in the window's own space, is for tests).
+        func resync(pointer: NSPoint? = nil) {
+            guard let window else { return set(false) }
+            let spot = convert(pointer ?? window.mouseLocationOutsideOfEventStream, from: nil)
+            set(bounds.contains(spot))
+        }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -360,8 +431,8 @@ struct ResizeEdgeCursor: NSViewRepresentable {
 
 extension View {
     /// The left-right cursor over this view, and whether the pointer is on it.
-    func resizeEdge(hover: @escaping (Bool) -> Void) -> some View {
-        overlay(ResizeEdgeCursor(hover: hover))
+    func resizeEdge(release: Int = 0, hover: @escaping (Bool) -> Void) -> some View {
+        overlay(ResizeEdgeCursor(hover: hover, release: release))
     }
 }
 

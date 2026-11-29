@@ -210,6 +210,7 @@ enum VimSet {
         "tabs.address": .toggle(\.showsAddress, glide: true),
         "tabs.clickKeepsName": .toggle(\.tabClickKeepsName),
         "tabs.clickRenames": .toggle(\.tabClickRenames),
+        "tabs.doubleClickTitleBar": .toggle(\.tabRowDoubleClickLikeTitleBar),
         "tabs.mirror": .toggle(\.mirrorsTabs),
 
         // Browsing
@@ -253,12 +254,14 @@ enum VimSet {
         "links.ask": .toggle(\.asksSpaceForLinks),
         "pins.list": .toggle(\.listsPins),
         "pins.folderPeek": .toggle(\.pinFolderPeek),
+        "pins.crossDeletes": .toggle(\.pinCrossDeletes),
         "pins.commandNewTab": .toggle(\.pinCommandOpensTab),
         "pins.linksNewTab": .toggle(\.pinLinksOpenTabs),
         "newtab.floating": .toggle(\.floatingNewTab),
         "field.window": .toggle(\.fieldOnWindow),
         "newtab.arc": .toggle(\.arcTabPopup),
         "start.fresh": .toggle(\.startsFresh),
+        "news.note": .toggle(\.updateNote),
 
         // Passwords, Privacy
         "passwords.open": .settingsOnly("Passwords are a page of their own"),

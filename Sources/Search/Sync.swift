@@ -96,7 +96,7 @@ enum SyncSettings {
     /// taken from another Mac outside a test world.
     private static func retired(_ setting: Setting) -> Setting {
         Setting(key: setting.key, read: setting.read, write: { prefs, text in
-            if Retired.honoured { setting.write(prefs, text) }
+            if Retired.synced { setting.write(prefs, text) }
         })
     }
 
@@ -252,6 +252,7 @@ final class Sync: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.pass() }
         }
+        timer?.tolerance = 5 // Lets macOS batch this wakeup with others.
         schedule(after: 1)
     }
 
@@ -451,11 +452,11 @@ final class Sync: ObservableObject {
     /// its pins, and, for one with sign-ins of its own, those too.
     private static func removeSpace(_ space: Space, profile: UUID) {
         if let window = Browsers.all.first(where: { $0.profileID == profile && !$0.isPopup && $0.spaces.contains { $0.id == space.id } }) {
-            window.deleteSpace(space.id)
+            window.deleteSpace(space.id, bySync: true)
             return
         }
         Spaces.write(Spaces.read(profile: profile).filter { $0.id != space.id }, profile: profile)
-        Session.erase(space: space.id)
+        Session.erase(space: space.id, .bySync)
         Pins.forget(space.id)
         if space.sharesSignIns != true { Spaces.erase(space.id) }
     }

@@ -113,6 +113,7 @@ struct SplitTabItem: View {
             browser: browser,
             prefs: prefs,
             tab: tab,
+            nav: tab.nav,
             focused: focused == tab.id,
             stacked: stacked,
             first: index == 0,
@@ -148,7 +149,7 @@ struct SplitTabItem: View {
                 .frame(width: 15, height: 15)
                 .background(Palette.ink.opacity(0.07), in: Circle())
                 .overlay {
-                    CloseClick(armed: true) { browser.closeTab(tab) }
+                    CloseClick(armed: true) { browser.close(tab) }
                         .frame(width: 30, height: 28)
                 }
                 .padding(.trailing, 7)
@@ -173,6 +174,7 @@ private struct SplitTabHalf: View {
     @ObservedObject var browser: Browser
     @ObservedObject var prefs: Preferences
     @ObservedObject var tab: Tab
+    @ObservedObject var nav: Navigation
     let focused: Bool
     let stacked: Bool
     /// The top half in the column, the left one across the top.
@@ -198,7 +200,7 @@ private struct SplitTabHalf: View {
 
     private var hovering: Bool { hovered == tab.id }
     private var title: String { tab.label.isEmpty ? "New Tab" : tab.label }
-    private var playing: Bool { !tab.loading && (tab.noisy || tab.muted) }
+    private var playing: Bool { !nav.loading && (tab.noisy || tab.muted) }
     /// Never in a copy that takes no clicks (the map of every space's rows):
     /// a second field there takes the keys and ends the edit (see SideRow).
     private var editing: Bool { interactive && browser.editingTab == tab.id }
@@ -245,7 +247,7 @@ private struct SplitTabHalf: View {
                 }
             }
             .overlay {
-                if interactive { MiddleClick { browser.closeTab(tab) } }
+                if interactive { MiddleClick { browser.close(tab) } }
             }
             .onHover { over in
                 if over { hovered = tab.id }
@@ -254,7 +256,7 @@ private struct SplitTabHalf: View {
                 else if stacked, hovered == tab.id { hovered = nil }
             }
             .contextMenu {
-                if interactive { TabMenu(browser: browser, tab: tab, close: { browser.closeTab(tab) }) }
+                if interactive { TabMenu(browser: browser, tab: tab, close: { browser.close(tab) }) }
             }
             .background {
                 if interactive && browser.prefs.splitView {
@@ -270,7 +272,7 @@ private struct SplitTabHalf: View {
             .accessibilityValue(focused ? "Focused page" : "")
             .accessibilityHint(interactive ? "Click to focus this page; right-click for tab actions" : "")
             .accessibilityAction(named: "Focus page") { browser.focusPane(tab) }
-            .accessibilityAction(named: "Close tab") { if interactive { browser.closeTab(tab) } }
+            .accessibilityAction(named: "Close tab") { if interactive { browser.close(tab) } }
             .help(title)
     }
 
@@ -373,7 +375,7 @@ private struct SplitTabHalf: View {
         if playing {
             Speaker(tab: tab)
                 .padding(.trailing, stacked && hovering ? 3 : 0)
-        } else if tab.loading && !(stacked && hovering) {
+        } else if nav.loading && !(stacked && hovering) {
             Ring(size: 10)
                 .padding(.trailing, 3)
         }
@@ -387,7 +389,7 @@ private struct SplitTabHalf: View {
             .background(hovering ? Palette.ink.opacity(0.07) : .clear, in: Circle())
             .opacity(hovering ? 1 : 0)
             .overlay {
-                CloseClick(armed: hovering) { browser.closeTab(tab) }
+                CloseClick(armed: hovering) { browser.close(tab) }
                     .frame(width: 26, height: height)
             }
     }
