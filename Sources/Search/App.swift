@@ -337,6 +337,10 @@ struct SearchApp: App {
                     .shortcut("tabs.previous")
                 Button("Search Tabs…") { browser.summon() }
                     .shortcut("tabs.search")
+                if browser.prefs.usesSpaces {
+                    Button("Search Tabs in All Spaces…") { browser.summon(all: true) }
+                        .shortcut("tabs.searchAll")
+                }
                 Divider()
                 if browser.prefs.splitView {
                     // The same key puts a pair apart: on a pair, the item
@@ -1860,6 +1864,8 @@ struct ContentView: View {
     /// ⌘K is always Search's, on every page: the way to any open page is
     /// the one key that must never be taken (Drice; #238). Slack, X, GitHub
     /// and ChatGPT use it themselves, and given it first they kept it.
+    /// ⇧⌘K, the same across every space, with spaces on (Slack, Linear
+    /// and Notion have it too).
     ///
     /// ⌘← and ⌘→ are Search's too while nothing is being typed: WebKit takes
     /// them to scroll the page sideways and never hands them back, so
@@ -1868,7 +1874,7 @@ struct ContentView: View {
         let reserved = (key == "t") || (key == "w") || (key == "n" && shifted)
             || ((key == "[" || key == "]" || key == "{" || key == "}") && shifted)
             || (key == "z" && browser.veiling)
-            || (key == "k" && !shifted)
+            || (key == "k" && (!shifted || browser.prefs.usesSpaces))
             || (key == "r" && !shifted && !event.modifierFlags.contains(.option))
             || (!shifted && (event.keyCode == 123 || event.keyCode == 124) && !caretIn(event))
         guard !reserved, event.window?.firstResponder is PageView else { return false }
@@ -2235,6 +2241,7 @@ struct ContentView: View {
         if ShortcutStore.shared.anyChanged || browser.prefs.usesSpaces, let combo = KeyCombo(event: event) {
             if let command = ShortcutStore.shared.customCommand(on: combo) {
                 if command.section == .spaces, !browser.prefs.usesSpaces { return false }
+                if command.id == "tabs.searchAll", !browser.prefs.usesSpaces { return false }
                 if command.section == .profiles, !Profiles.shared.several { return false }
                 if Command.split.contains(command.id), !browser.prefs.splitView { return false }
                 if Command.ai.contains(command.id), !browser.prefs.ai { return false }
@@ -2393,6 +2400,9 @@ struct ContentView: View {
             // Held down, ⌘K walks the list a step at a time; letting go of ⌘
             // takes wherever it stopped. Pressed afresh, it puts it away.
             browser.searchTabsKey()
+        case "k" where shifted && browser.prefs.usesSpaces:
+            // ⌘K across every space. With spaces off, the page's.
+            browser.searchAllTabsKey()
         case "s" where shifted:
             browser.toggleSidebar()
         case "s" where !shifted:

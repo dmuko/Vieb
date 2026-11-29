@@ -549,6 +549,8 @@ extension Browser {
         }
         handOverRowKeys(leaving)
         returnSpaceVideo()
+        // ⌘K's list was the space's before: it goes with it.
+        endSummon()
         editing = active?.isBlank ?? true
         typed = ""
         // A row read from its file just now may hold tabs whose time ran out

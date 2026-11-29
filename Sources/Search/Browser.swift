@@ -563,6 +563,10 @@ final class Browser: NSObject, ObservableObject {
     /// one question — which of the pages I already have open — and answering it
     /// with somewhere you went last week would be answering a different one.
     @Published private(set) var summoning = false
+    /// True while that switcher looks through every space's tabs, not only
+    /// the ones on screen (⇧⌘K, Search Tabs in All Spaces…). Read only while
+    /// `summoning`; each summon says afresh which it is.
+    @Published private(set) var summoningAll = false
     /// True between the first ⌘K and letting go of ⌘.
     var cycling = false
 
@@ -8355,9 +8359,15 @@ final class Browser: NSObject, ObservableObject {
         submit()
     }
 
-    /// ⌘K. Only what is open, nothing else.
-    func summon() {
+    /// ⌘K. Only what is open, nothing else. With `all`, the tabs of every
+    /// space too (⇧⌘K); with spaces off there is only the one row, and it
+    /// is ⌘K's list.
+    func summon(all: Bool = false) {
         let words = wordsToCarry ?? ""
+        summoningAll = all && prefs.usesSpaces
+        // Every row in memory, so a space not yet looked at since launch is
+        // searched too (see preloadSpaces).
+        if summoningAll { preloadSpaces() }
         reviewing = false
         cancelTabEdit()
         launching = false
@@ -8378,6 +8388,26 @@ final class Browser: NSObject, ObservableObject {
     /// was raised with ⌘ up.
     private var summonHeld = false
 
+    /// The switcher let go of, as anything that leaves it must: another
+    /// space coming in while it was up kept ⌘K's list over that space's
+    /// blank tab, ⌃Tab dead, and a ⌘ still held to choose a row of the
+    /// space before.
+    func endSummon() {
+        summoning = false
+        summoningAll = false
+        cycling = false
+        summonHeld = false
+    }
+
+    /// The field put away with nothing opened: the tab a row named is gone.
+    /// The switcher first, or emptying the field built its list again.
+    private func putAwayGone() {
+        endSummon()
+        editing = active?.isBlank ?? true
+        typed = ""
+        picked = nil
+    }
+
     /// ⌘K pressed, by its key or its menu item. With ⌘ still down from the
     /// press that raised the switcher, a step down its list, as ⌘Tab walks;
     /// pressed afresh while it is up, it is put away, as ⌘T and ⌘L put theirs.
@@ -8394,6 +8424,29 @@ final class Browser: NSObject, ObservableObject {
         }
     }
 
+    /// ⇧⌘K: ⌘K across every space. Held, it walks as ⌘K does; pressed
+    /// afresh while it is up, it puts it away. Pressed over ⌘K's own list,
+    /// that list widens to every space, keeping what was typed. With spaces
+    /// off there is nothing to widen to, and the key is the page's.
+    func searchAllTabsKey() {
+        guard prefs.usesSpaces else { return }
+        if summoning, editing, summoningAll, summonHeld, !offers.isEmpty {
+            stepSummon()
+        } else if summoning, editing, summoningAll {
+            if active?.isBlank == false { putAway() } else { dismiss() }
+        } else if summoning, editing {
+            // A fresh list: walked from its top by this press's ⌘, not by
+            // the walk ⌘K had begun.
+            summoningAll = true
+            cycling = false
+            summonHeld = NSApp.currentEvent?.modifierFlags.contains(.command) == true
+            preloadSpaces()
+            guess()
+        } else {
+            summon(all: true)
+        }
+    }
+
     private func guess() {
         // ⌘K asks nobody (see askEngine, at the end).
         if summoning || typed.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -8403,7 +8456,7 @@ final class Browser: NSObject, ObservableObject {
             if siteChip == nil { pastSearches = nil }
         }
         guard !summoning else {
-            offers = openPages(matching: typed)
+            offers = openPages(matching: typed, everySpace: summoningAll)
             // What Return does with words no open page answers to, as a row of
             // its own after the pages that do: a new tab, so the page ⌘K was
             // pressed over stays as it was (⌘L is the key for changing it).
@@ -8817,27 +8870,63 @@ final class Browser: NSObject, ObservableObject {
     /// the tab strip, except you read it only when you ask for it. Not the
     /// tab in front, which ⌘K is pressed over — unless `front`: the address
     /// field raised from another app (Launcher.swift) is pressed over none.
-    func openPages(matching typed: String, front: Bool = false) -> [Suggestion] {
+    ///
+    /// With `everySpace` (⇧⌘K), the parked rows of the other spaces too,
+    /// each row wearing its space (Suggestion.space) so a page open in two
+    /// spaces reads as two places, and typing a space's name finds its tabs.
+    func openPages(matching typed: String, front: Bool = false, everySpace: Bool = false) -> [Suggestion] {
         let needle = typed.trimmingCharacters(in: .whitespaces).lowercased()
-        return tabs
-            .filter { (front || $0.id != activeID) && !$0.isBlank }
-            .filter { tab in
-                guard !needle.isEmpty else { return true }
-                let address = tab.address.map { Address.pretty($0) } ?? ""
-                return tab.label.lowercased().contains(needle) || address.contains(needle)
+        var rows: [(tab: Tab, space: UUID)] = tabs.map { ($0, spaceID) }
+        if everySpace {
+            // A pin kept in every space is a tab in each: offered once, as
+            // this space's, so five spaces don't fill the list with one page.
+            var shared = Set(tabs.filter(\.everywhere).compactMap(\.pinID))
+            // In the menu's order, so equal times still read space by space.
+            for other in spaces where other.id != spaceID {
+                for tab in parked[other.id]?.tabs ?? [] {
+                    if tab.everywhere, let pin = tab.pinID, !shared.insert(pin).inserted { continue }
+                    rows.append((tab, other.id))
+                }
             }
-            .sorted { $0.touched > $1.touched }
-            .prefix(needle.isEmpty ? 6 : 3)
-            .compactMap { tab in
-                guard let url = tab.address else { return nil }
+        }
+        let named = everySpace ? Dictionary(spaces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }) : [:]
+        // Found by the page itself, or only by its space's name: the page
+        // first, so "g" on the way to github isn't every tab of Design.
+        return rows
+            // Not a tab a bench script opened beside yours, in another space
+            // either, as the field's own open tabs leave them out.
+            .filter { (front || $0.tab.id != activeID) && !$0.tab.isBlank && !(everySpace && $0.tab.bench) }
+            .compactMap { row -> (tab: Tab, space: UUID, byName: Bool)? in
+                guard !needle.isEmpty else { return (row.tab, row.space, false) }
+                let address = row.tab.address.map { Address.pretty($0) } ?? ""
+                if row.tab.label.lowercased().contains(needle) || address.contains(needle) { return (row.tab, row.space, false) }
+                guard everySpace, named[row.space]?.name.lowercased().contains(needle) == true else { return nil }
+                return (row.tab, row.space, true)
+            }
+            .sorted { $0.byName != $1.byName ? !$0.byName : $0.tab.touched > $1.tab.touched }
+            .prefix(everySpace ? (needle.isEmpty ? 10 : 8) : (needle.isEmpty ? 6 : 3))
+            .compactMap { row in
+                guard let url = row.tab.address else { return nil }
                 return Suggestion(
-                    key: tab.label,
+                    key: row.tab.label,
                     title: Address.pretty(url),
                     url: url,
                     kind: .open,
-                    tab: tab.id
+                    tab: row.tab.id,
+                    pinned: everySpace && row.tab.pin != nil,
+                    space: everySpace ? named[row.space].map { Suggestion.SpaceTag($0, here: $0.id == spaceID) } : nil
                 )
             }
+    }
+
+    /// An open tab of this window, on screen or parked in another space:
+    /// that space comes in first, then the tab is chosen, as a little
+    /// window's return does (ownFloater). Nil when it is gone.
+    func tabAnywhere(_ id: Tab.ID) -> Tab? {
+        if let here = tabs.first(where: { $0.id == id }) { return here }
+        guard let space = parked.first(where: { $0.value.tabs.contains { $0.id == id } })?.key else { return nil }
+        switchSpace(to: space)
+        return tabs.first { $0.id == id }
     }
 
     /// A row clicked in the list, taken directly rather than through the
@@ -8854,18 +8943,22 @@ final class Browser: NSObject, ObservableObject {
         }
         // ⌘K's own last row, chosen with the pointer: a new tab, as Return.
         let aside = summoning && active?.isBlank == false
-        summoning = false
+        endSummon()
         if case .command(let command) = offer.kind {
             command.run(on: self)
-        } else if let id = offer.tab, let tab = tabs.first(where: { $0.id == id }) {
+        } else if let id = offer.tab, let tab = offer.space?.here == false ? tabAnywhere(id) : tabs.first(where: { $0.id == id }) {
             // From the empty page of a pair, as Return takes it (submit):
-            // that tab comes into the pair.
-            if let blank = active, blank.isBlank, split(for: blank) != nil,
+            // that tab comes into the pair. Not one fetched from another
+            // space: the pair there isn't the one ⇧⌘K was pressed over.
+            if offer.space?.here != false, let blank = active, blank.isBlank, split(for: blank) != nil,
                tab.shy == blank.shy, split(for: tab)?.contains(blank.id) != true {
                 fill(blank, with: tab)
             } else {
                 select(tab)
             }
+        } else if offer.tab != nil, offer.space != nil {
+            // ⇧⌘K's row for a tab that closed while the list was up: see submit.
+            return putAwayGone()
         } else if launching || aside {
             open(offer.url, foreground: true, from: active, loose: true)
         } else {
@@ -9066,8 +9159,8 @@ final class Browser: NSObject, ObservableObject {
             closeCommandLine()
             return
         }
-        summoning = false
-        cycling = false
+        let wasSummoning = summoning
+        endSummon()
         // The floating new tab was never a tab: nothing is left behind but
         // what was typed, for the next ⌘T to carry on with.
         if launching {
@@ -9104,7 +9197,12 @@ final class Browser: NSObject, ObservableObject {
             typed = ""
             return
         }
-        // A blank tab has nothing behind the field to go back to.
+        // A blank tab has nothing behind the field to go back to. Its own
+        // field stays, with its own list: not the switcher's open tabs.
+        if wasSummoning, active?.isBlank == true {
+            typed = typed
+            return
+        }
         guard active?.isBlank == false else { return }
         editing = false
         typed = ""
@@ -9151,13 +9249,17 @@ final class Browser: NSObject, ObservableObject {
         }
         // Words given to ⌘K over a page go to a new tab (see switcherFallback).
         let fromSwitcher = summoning && active?.isBlank == false
-        // A page already open is switched to, not opened again.
-        if let picked, offers.indices.contains(picked),
-           let id = offers[picked].tab,
-           let tab = tabs.first(where: { $0.id == id }) {
-            summoning = false
+        // A page already open is switched to, not opened again. The row is
+        // kept as it was chosen: going to another space builds the list
+        // again, for that space, under the index picked here.
+        let row = picked.flatMap { offers.indices.contains($0) ? offers[$0] : nil }
+        if let row, row.tab != nil, row.space?.here == false { endSummon() }
+        if let row, let id = row.tab,
+           let tab = row.space?.here == false ? tabAnywhere(id) : tabs.first(where: { $0.id == id }) {
+            endSummon()
             // From the empty page of a pair: that tab comes into the pair.
-            if let blank = active, blank.isBlank, split(for: blank) != nil, !aside,
+            // Not one fetched from another space (see take).
+            if row.space?.here != false, let blank = active, blank.isBlank, split(for: blank) != nil, !aside,
                tab.shy == blank.shy, split(for: tab)?.contains(blank.id) != true {
                 fill(blank, with: tab)
                 return
@@ -9165,6 +9267,13 @@ final class Browser: NSObject, ObservableObject {
             select(tab)
             editing = false
             typed = ""
+            return
+        }
+        // A row of ⇧⌘K's whose tab closed while the list was up: nothing,
+        // rather than its page opened here — another space's may be signed
+        // in elsewhere, or private.
+        if row?.tab != nil, row?.space != nil {
+            putAwayGone()
             return
         }
 
