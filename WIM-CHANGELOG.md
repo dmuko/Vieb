@@ -13,6 +13,10 @@ section becomes the notes on the GitHub release. See [FORK.md](FORK.md).
 
 ## Unreleased
 
+## 1.0.22.2 — 2026-11-29
+
+On Search's main as of 2026-11-29, 104 commits past 1.0.22: what those bring is under Unreleased in [CHANGELOG.md](https://github.com/dmuko/Wim/blob/wim-1.0.22.2/CHANGELOG.md).
+
 ### Changed
 
 - What people see says Wim in the eight places the rename missed: Welcome's Make Wim the default, Settings › General's Open links from other apps, a coding agent's hint after it lets go, Apple Passwords' code prompt, Themes' kept copy, the Chrome theme refusal, importing passwords and the developer tools' debugger error.
