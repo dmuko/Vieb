@@ -422,13 +422,11 @@ struct WelcomePanel: View {
     // MARK: - pieces
 
     /// The mark alone, at whatever height the page wants — no plate behind
-    /// it, the same as everywhere else it's drawn.
+    /// it, the same as everywhere else it's drawn. Wim's ␣ (WimMark.swift).
     private struct Plate: View {
         let size: CGFloat
         var body: some View {
-            Logomark()
-                .fill(Palette.ink, style: FillStyle(eoFill: true))
-                .aspectRatio(Logomark.canvas.width / Logomark.canvas.height, contentMode: .fit)
+            WimMark()
                 .frame(height: size * 0.56)
         }
     }

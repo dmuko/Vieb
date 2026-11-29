@@ -1545,9 +1545,7 @@ struct SettingsPanel: View {
 
     private var aboutHeader: some View {
         HStack(spacing: 14) {
-            Logomark()
-                .fill(Palette.ink, style: FillStyle(eoFill: true))
-                .aspectRatio(Logomark.canvas.width / Logomark.canvas.height, contentMode: .fit)
+            WimMark()
                 .frame(height: 34)
             VStack(alignment: .leading, spacing: 3) {
                 Text(Brand.longName)
