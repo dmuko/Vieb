@@ -3631,7 +3631,14 @@ final class Bench {
                         // gs: the tab lit in the tab list, the list's order, the pins.
                         "tabCursor": browser.vim.tabCursor.id?.uuidString ?? "",
                         "order": VimKeys.tabOrder(browser).map(\.id.uuidString),
-                        "pinned": browser.tabs.filter { $0.pin != nil }.map(\.id.uuidString)])
+                        "pinned": browser.tabs.filter { $0.pin != nil }.map(\.id.uuidString),
+                        // The leader's menu (VimMenu.swift) and what can follow the leader.
+                        "menu": browser.vim.menu.map { menu -> [String: Any] in
+                            ["kind": menu.kind == .spaces ? "spaces" : "tabs", "title": menu.title, "typed": menu.typed,
+                             "waiting": menu.waiting, "labels": menu.rows.map(\.label), "ids": menu.rows.map(\.id.uuidString),
+                             "current": menu.rows.first { $0.current }?.id.uuidString ?? ""]
+                        } ?? [:],
+                        "showsNext": browser.vim.showsNext, "spaceID": browser.spaceID.uuidString])
             }
 
         case "keyeq":

@@ -13,8 +13,10 @@ the keys. f and F hint links, gi types in a field. o and ge raise the
 address field, T ⌘K's, b and B one of bookmarks alone, and ⌃J/⌃K walk its
 list. gs puts the keys in the tab list: j walks it, p pins, x closes,
 Return picks, Escape leaves. gn and gp change spaces, and so do h and l
-in the column's tab list. map and unmap lines change the keys. ⌘ keys
-are never Vim's.
+in the column's tab list. map and unmap lines change the keys. Space is
+the leader: ␣s lists the spaces, a letter goes to one and lists its tabs,
+a letter picks one; ␣t this space's tabs, ␣␣ the tab before; let
+mapleader moves it. ⌘ keys are never Vim's.
 """
 import sys
 import time
@@ -27,7 +29,8 @@ sv.use("vim-keys")
 t = sv.T()
 
 CODES = {"f": 3, "F": 3, "s": 1, "e": 14, "h": 4, "j": 38, "k": 40, "d": 2, "u": 32, "g": 5, "G": 5, "K": 40, "J": 38, "i": 34, "x": 7, "/": 26, "?": 27, "a": 0,
-         "o": 31, "O": 31, "l": 37, "b": 11, "B": 11, "T": 17, "E": 14, "p": 35, "w": 13, "n": 45}
+         "o": 31, "O": 31, "l": 37, "b": 11, "B": 11, "T": 17, "E": 14, "p": 35, "w": 13, "n": 45,
+         " ": 49, "t": 17, ",": 43}
 
 
 def key(ch, mods=None, ignoring=None, settle=0.5):
@@ -286,8 +289,12 @@ try:
     now = sv.cmd({"do": "settings", "find": "backspace"})["values"].get("keys.backspaceBack")
     t.ok("Return turns the picked switch", pressed["row"] == "keys.backspaceBack" and pressed["taken"] and now is (not was),
          (pressed["row"], was, now))
-    sv.cmd({"do": "vimkey", "chars": " ", "code": 49}); time.sleep(0.4)
-    t.ok("Space turns it back", sv.cmd({"do": "settings", "find": "backspace"})["values"].get("keys.backspaceBack") is was)
+    spaced = sv.cmd({"do": "vimkey", "chars": " ", "code": 49}); time.sleep(0.4)
+    t.ok("Space is the leader here too, the switch as it was", spaced["pending"] == "<space>"
+         and sv.cmd({"do": "settings", "find": "backspace"})["values"].get("keys.backspaceBack") is now, spaced)
+    key(ESC)
+    sv.cmd({"do": "vimkey", "chars": "\r", "code": 36}); time.sleep(0.4)
+    t.ok("Return turns it back", sv.cmd({"do": "settings", "find": "backspace"})["values"].get("keys.backspaceBack") is was)
     t.ok("Escape lets go of the row", key(ESC)["row"] == "")
     t.ok("/ puts the keys in Find a setting", key("/", mods=["shift"], ignoring="7")["caret"] is True)
     for ch, code in (("v", 9), ("i", 34), ("m", 46)):
@@ -402,6 +409,41 @@ try:
     across = key("l", settle=0.8)
     t.ok("across the top, l walks the row and the space stays", space() == first and across["tabCursor"] != on["tabCursor"], (on, across))
     key(ESC)
+
+    # The leader (VimMenu.swift): ␣s the spaces behind letters, a letter
+    # there at once and its tabs listed, a letter picking one.
+    sv.sp("select", id=a); time.sleep(0.5)
+    def menu(): return sv.cmd({"do": "vimkey", "chars": "z", "code": 6})["menu"]
+    # The state is told 0.4 s after the key, as what can follow comes.
+    lead = key(" ", settle=1.2)
+    t.ok("Space is the leader, waiting, what can follow shown", lead["taken"] and lead["pending"] == "<space>"
+         and lead["showsNext"], lead)
+    later = key("s", settle=0.3)
+    t.ok("and it never ran out", later["pending"] == "", later["pending"])
+    m = menu()
+    t.ok("␣s lists the spaces behind j and f, this one lit", m.get("kind") == "spaces" and m["labels"] == ["j", "f"]
+         and m["ids"] == [first, second] and m["current"] == first, m)
+    key("f", settle=1.2)
+    m = menu()
+    t.ok("f goes to the second space at once", space() == second, space())
+    t.ok("and lists its tabs", m.get("kind") == "tabs" and m["title"] == "Two" and not m["waiting"] and m["labels"][:1] == ["j"], m)
+    # Its page, not the new tab beside it, whose field would take Space.
+    there = m["current"]
+    letter = m["labels"][m["ids"].index(there)]
+    picked = key(letter, settle=0.6)
+    t.ok("its letter picks a tab and the menu goes", picked["menu"] == {} and front() == there.lower(), (picked["menu"], front(), there))
+    key(" "); key("t", settle=0.5)
+    m = menu()
+    t.ok("␣t lists this space's tabs", m.get("kind") == "tabs" and m["title"] == "Two" and m["current"] == there, m)
+    t.ok("Escape puts it away", key(ESC)["menu"] == {})
+    key(" "); key(" ", settle=1.5)
+    t.ok("␣␣ goes back to the tab before, in the other space", space() == first and front().startswith(a.lower()), (space(), front()))
+    sv.cmd({"do": "settings", "set": "vim.maps", "value": "let mapleader = \",\""}); time.sleep(0.5)
+    t.ok("another leader: Space is the page's again", key(" ")["taken"] is False)
+    key(","); key("s", settle=0.5)
+    t.ok("and ,s lists the spaces", menu().get("kind") == "spaces")
+    key(ESC)
+    sv.cmd({"do": "settings", "set": "vim.maps", "value": ""}); time.sleep(0.5)
 finally:
     sv.finish()
 t.done()
