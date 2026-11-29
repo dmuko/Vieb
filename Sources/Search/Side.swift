@@ -1060,8 +1060,24 @@ struct SideBar: View {
         return total + (lines.isEmpty ? 0 : SideBar.gap)
     }
 
-    @ViewBuilder
+    /// A tab as the column draws it, lit while Vim's gs is on it.
     private func rowItem(
+        _ tab: Tab,
+        tabs: [Tab],
+        splits: [TabSplit],
+        activeID: Tab.ID?,
+        interactive: Bool,
+        pill: Namespace.ID,
+        close: @escaping () -> Void,
+        grouped: Bool? = nil
+    ) -> some View {
+        rowDrawn(tab, tabs: tabs, splits: splits, activeID: activeID, interactive: interactive,
+                 pill: pill, close: close, grouped: grouped)
+            .vimTab(tab.id, browser, live: interactive)
+    }
+
+    @ViewBuilder
+    private func rowDrawn(
         _ tab: Tab,
         tabs: [Tab],
         splits: [TabSplit],
@@ -1194,6 +1210,7 @@ struct SideBar: View {
                     width: cells[index].width,
                     height: cells[index].height
                 )
+                .vimTab(tab.id, browser)
                 // The hand's travel is the square's own, as a row's is
                 // (Carried): a move redraws the one square being carried,
                 // not the column (idea 31).

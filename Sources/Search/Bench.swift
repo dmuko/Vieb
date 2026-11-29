@@ -3590,15 +3590,18 @@ final class Bench {
             // Reports whether Search took it and Vim's state after. Only on
             // a SEARCH_PROBE run.
             guard Store.testing else { answer(["error": "vimkey only works on a --test run"]); return }
-            guard let tab = browser.active, let web = tab.built, let window = web.window,
+            // A blank tab has no page, only its field: the key goes to the
+            // window's handling alone.
+            let web = browser.active?.built
+            guard let window = web?.window ?? browser.window,
                   let chars = request["chars"] as? String, let code = request["code"] as? Int
-            else { answer(["error": "vimkey needs a loaded tab, the characters and the key code"]); return }
+            else { answer(["error": "vimkey needs a window, the characters and the key code"]); return }
             var flags: NSEvent.ModifierFlags = []
             let mods = request["mods"] as? [String] ?? []
             if mods.contains("shift") { flags.insert(.shift) }
             if mods.contains("option") { flags.insert(.option) }
             if mods.contains("control") { flags.insert(.control) }
-            if request["keepFocus"] as? Bool != true, !(window.firstResponder is NSTextView) {
+            if let web, request["keepFocus"] as? Bool != true, !(window.firstResponder is NSTextView) {
                 window.makeFirstResponder(web)
             }
             guard let event = NSEvent.keyEvent(
@@ -3608,11 +3611,34 @@ final class Bench {
                 isARepeat: request["repeat"] as? Bool == true, keyCode: UInt16(code)
             ) else { answer(["error": "no event"]); return }
             let taken = ContentView.keyHooks[ObjectIdentifier(browser)]?(event) == nil
-            if !taken, window.firstResponder === web { web.keyDown(with: event) }
+            if !taken, let web, window.firstResponder === web {
+                web.keyDown(with: event)
+            } else if !taken, window.firstResponder is NSTextView {
+                // A field of Search's own (Find a setting): the window hands
+                // it the key, as AppKit would after the monitor.
+                window.sendEvent(event)
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                 answer(["taken": taken, "pending": browser.vim.pending, "inserting": browser.vim.inserting,
                         "helping": browser.vim.helping, "finding": browser.finding,
-                        "active": browser.activeID?.uuidString ?? "", "typing": browser.active?.typing ?? false])
+                        "hints": browser.vim.hinting.map { $0.shown ? "shown" : "coming" } ?? "",
+                        "tabs": browser.tabs.count,
+                        "active": browser.activeID?.uuidString ?? "", "typing": browser.active?.typing ?? false,
+                        // Search's own page in front with rows (Settings).
+                        "row": browser.vim.list?.selected ?? "", "rows": browser.vim.list?.rows() ?? [],
+                        "settingsPage": browser.settingsPage.rawValue,
+                        "caret": (browser.window?.firstResponder as? NSTextView) != nil,
+                        // gs: the tab lit in the tab list, the list's order, the pins.
+                        "tabCursor": browser.vim.tabCursor.id?.uuidString ?? "",
+                        "order": VimKeys.tabOrder(browser).map(\.id.uuidString),
+                        "pinned": browser.tabs.filter { $0.pin != nil }.map(\.id.uuidString),
+                        // The leader's menu (VimMenu.swift) and what can follow the leader.
+                        "menu": browser.vim.menu.map { menu -> [String: Any] in
+                            ["kind": menu.kind == .spaces ? "spaces" : "tabs", "title": menu.title, "typed": menu.typed,
+                             "waiting": menu.waiting, "labels": menu.rows.map(\.label), "ids": menu.rows.map(\.id.uuidString),
+                             "current": menu.rows.first { $0.current }?.id.uuidString ?? ""]
+                        } ?? [:],
+                        "showsNext": browser.vim.showsNext, "spaceID": browser.spaceID.uuidString])
             }
 
         case "keyeq":

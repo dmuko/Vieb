@@ -136,6 +136,9 @@ enum DownloadsFloat {
         panel.orderOut(nil)
     }
 
+    /// Whether `browser`'s card is in (not on its way out).
+    static func isShown(for browser: Browser) -> Bool { panel != nil && owner === browser }
+
     /// Only the one shown for `browser`: another window's card stays.
     static func hide(for browser: Browser, animated: Bool = false) {
         guard owner === browser else { return }
@@ -263,7 +266,7 @@ enum DownloadsFloat {
     /// The side panel's Downloads, as a card.
     static func card(_ browser: Browser) -> some View {
         DownloadsPanel(browser: browser, loot: browser.loot, compact: true,
-                       close: { browser.downloadsHanging = false })
+                       close: { browser.downloadsHanging = false }, floating: true)
             // As tall as the card, as the side panel's list is.
             .environment(\.asTab, true)
             .background(Palette.ground)

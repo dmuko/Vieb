@@ -1947,7 +1947,11 @@ struct ContentView: View {
         // A question hanging from the window (Ask) answers its own keys. Esc
         // there is its Cancel: taken here, it closed the panel under it and
         // left the question up, with Return still on its first button.
-        if event.window?.sheetParent != nil || NSApp.modalWindow != nil { return false }
+        // With Vim keys on, j and k (h and l) move which of its buttons
+        // Return presses (VimDialog).
+        if event.window?.sheetParent != nil || NSApp.modalWindow != nil {
+            return browser.prefs.vimKeys && VimDialog.take(event)
+        }
         // A small window's keys are its own monitor's (LittleWindow.watchKeys),
         // there with or without a browser window. Taken here too, ⌘[ was
         // gone before the page had it.
@@ -1990,7 +1994,8 @@ struct ContentView: View {
                 case 124: .right
                 case 125: .down
                 case 126: .up
-                default: nil
+                // h j k l too, held with the same key, with Vim keys on.
+                default: browser.prefs.vimKeys ? VimKeys.switcherDirection(event) : nil
                 }
                 if let direction {
                     browser.tabSwitcher.move(direction)
@@ -2011,7 +2016,7 @@ struct ContentView: View {
         // nothing of Search's that reads letters is up over the page. After
         // the switcher and before Escape's chain, so i's Escape and a
         // half-typed g's are Vim's, and every other Escape is as it was.
-        if browser.prefs.vimKeys, let window, event.window === window, vimListens,
+        if browser.prefs.vimKeys, let window, event.window === window, vimListens || browser.vim.popover != nil,
            browser.vim.take(event, typing: caretIn(event)) {
             return true
         }
@@ -2081,8 +2086,10 @@ struct ContentView: View {
                 browser.closeFind()
                 return true
             }
-            // One step at a time: the list first, then the field.
-            if browser.picked != nil {
+            // One step at a time: the list first, then the field. Not with
+            // bookmarks alone (Vim's b), whose first row is picked from the
+            // start: there one Escape puts the field away, as in Vimium.
+            if browser.picked != nil, !browser.onlyBookmarks {
                 browser.picked = nil
                 return true
             }
