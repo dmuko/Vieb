@@ -15,6 +15,7 @@ section becomes the notes on the GitHub release. See [FORK.md](FORK.md).
 
 ### Changed
 
+- What people see says Wim in the eight places the rename missed: Welcome's Make Wim the default, Settings › General's Open links from other apps, a coding agent's hint after it lets go, Apple Passwords' code prompt, Themes' kept copy, the Chrome theme refusal, importing passwords and the developer tools' debugger error.
 - Vim keys: :set knows the settings Search added since 1.0.22 (pins.crossDeletes, tabs.doubleClickTitleBar, news.note). `swift test --filter VimSetTests`
 
 ## 1.0.22.1 — 2026-11-29
