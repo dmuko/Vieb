@@ -16,6 +16,8 @@ it away whatever was typed. A : typed first in ⌘T's field makes it the
 command line, and ⌫ on it empty makes it an address field again. An empty
 line offers the lines run before. :set completes a setting's id and its =,
 changes it as Settings' control does, and set name? answers in the field.
+:map writes its line into the mappings and the key does it; :unmap takes it
+out again.
 """
 import sys
 import time
@@ -146,6 +148,18 @@ try:
     t.ok("set name? answers in the field", st["commanding"] and st["commandNote"] == "vim.hints=asdf", st["commandNote"])
     key(ESC, settle=0.6)
     sv.cmd({"do": "settings", "set": "vim.hints", "value": "sadfjklewcmpgh"}); time.sleep(0.3)
+
+    # :map and :unmap (VimMapLine.swift).
+    colon(); type_("map zz reload"); key(RETURN, settle=0.6)
+    values = sv.cmd({"do": "settings"})["values"]
+    t.ok("map writes its line into the mappings", values.get("vim.maps") == "map zz reload", values.get("vim.maps"))
+    zz = sv.cmd({"do": "vimkey", "chars": "z", "code": 6}); time.sleep(0.2)
+    zz = sv.cmd({"do": "vimkey", "chars": "z", "code": 6})
+    t.ok("and the keys have it", zz["taken"] is True, zz)
+    time.sleep(1.0)
+    colon(); type_("unmap zz"); key(RETURN, settle=0.6)
+    values = sv.cmd({"do": "settings"})["values"]
+    t.ok("unmap takes it out", values.get("vim.maps") == "", values.get("vim.maps"))
 
     colon()
     st = field()

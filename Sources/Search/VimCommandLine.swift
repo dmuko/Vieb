@@ -40,6 +40,19 @@ enum VimCommandLine {
         case pageOrSetting
         /// Settings by their ids, and their values (set, VimSet.swift).
         case setting
+        /// Keys, then a command (map, VimMapLine.swift).
+        case mapping
+        /// Keys mapped now (unmap).
+        case mapped
+
+        /// What it is called in the form and when it is missing.
+        var noun: String {
+            switch self {
+            case .pageOrSetting: "page|setting"
+            case .mapping, .mapped: "keys"
+            default: rawValue
+            }
+        }
     }
 
     /// What went wrong with a line, said where the list would be. Refused:
@@ -76,13 +89,11 @@ enum VimCommandLine {
         var usage: String { ([name] + params).joined(separator: " ") }
         var params: [String] {
             guard let param else { return [] }
-            let word: String
             switch param {
-            case .pageOrSetting: word = "page|setting"
             case .setting: return ["{setting}[=value]…"]
-            default: word = param.rawValue
+            case .mapping: return ["[keys]", "[command]"]
+            default: return [optional ? "[\(param.noun)]" : "{\(param.noun)}"]
             }
-            return [optional ? "[\(word)]" : "{\(word)}"]
         }
         var names: [String] { [name] + aliases }
     }
@@ -155,6 +166,13 @@ enum VimCommandLine {
         },
         Command(name: "set", aliases: ["se"], title: "Change a setting", param: .setting) { browser, words in
             VimSet.prepare(words, in: browser)
+        },
+        Command(name: "map", aliases: ["nmap", "nnoremap"], title: "Map keys to a command, in Vim keys' mappings",
+                param: .mapping, optional: true) { browser, words in
+            VimMapLine.prepareMap(words, in: browser)
+        },
+        Command(name: "unmap", aliases: ["nunmap"], title: "Unmap keys, in Vim keys' mappings", param: .mapped) { browser, words in
+            VimMapLine.prepareUnmap(words, in: browser)
         },
         Command(name: "help", aliases: ["h"], title: "Show the keys, or what a command takes", param: .command,
                 optional: true, vim: .showHelp) { browser, words in
@@ -279,6 +297,11 @@ enum VimCommandLine {
         if command.param == .setting, let detail = VimSet.detail(for: line.rest, in: browser) {
             shown = VimCommandHint(name: shown.name, params: shown.params, lit: shown.lit, detail: detail)
         }
+        if command.param == .mapping || command.param == .mapped {
+            let detail = VimMapLine.detail(for: line, unmapping: command.param == .mapped, in: browser) ?? command.title
+            shown = VimCommandHint(name: shown.name, params: shown.params,
+                                   lit: command.param == .mapping ? VimMapLine.lit(line.rest) : 0, detail: detail)
+        }
         guard let param = command.param else {
             return Answer(hint: shown, note: line.words.isEmpty ? nil : "\(command.name) takes nothing after it")
         }
@@ -342,6 +365,10 @@ enum VimCommandLine {
             return named + VimSet.found(typed, wordsToo: named.isEmpty).map { row($0.id, $0.title, symbol: $0.icon) }
         case .setting:
             return VimSet.values(for: line.rest, head: line.head, in: browser)
+        case .mapping:
+            return VimMapLine.mapValues(for: line, in: browser)
+        case .mapped:
+            return VimMapLine.keyRows(line, map: browser.vim.map)
         case .command:
             let keys = VimKeysShown(browser)
             return (typed.isEmpty ? Array(own.filter { $0.available(browser) }) : named(typed, in: browser)).map {
@@ -369,7 +396,7 @@ enum VimCommandLine {
             return .failure(Problem("\(command.name) takes nothing after it"))
         }
         if let param = command.param, !command.optional, line.words.isEmpty {
-            return .failure(Problem("\(command.usage): which \(param.rawValue)?"))
+            return .failure(Problem("\(command.usage): which \(param.noun)?"))
         }
         return command.prepare(browser, line.words)
     }

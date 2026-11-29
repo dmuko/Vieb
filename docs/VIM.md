@@ -344,6 +344,7 @@ toimivaksi kytkin pois päältä.
 | 10 | Leader | `<leader>`, which-key-vihje, `<leader> s` ja `<leader> t` -valikot, `<leader><leader>` (kohta 11) |
 | 11 | Komentorivi | `:`, komentotila osoitekentässä, Tab-täydennys, parametriohjeet, omat komennot, Vim- ja valikkokomennot nimeltä, komentohistoria (kohta 12) |
 | 12 | `:set` | Jokainen asetus nimeltä, arvojen täydennys, `:settings <setting>`, kattavuustesti (kohta 12.6) |
+| 13 | `:map` ja `:unmap` | Rivit kartoituskenttään komentoriviltä (kohta 12.11) |
 
 ## 10. Spacet (vaihe 9)
 
@@ -809,6 +810,7 @@ törmäävät, ylempi voittaa.
 | `bookmarks`, `history`, `downloads` | – | – | paneelit kuten `AddressCommand` |
 | `settings [page \| setting]` | – | Asetusten sivut nimeltä, sitten asetukset id:llä (12.6) | avaa Asetukset sivulta tai asetuksen rivin kohdalta |
 | `set {setting}[=value]` | `se` | kohta 12.6 | kohta 12.6 |
+| `map [keys] [command]`, `unmap {keys}` | `nmap`, `nnoremap`, `nunmap` | kartoitetut näppäimet, sitten komennot | kohta 12.11 |
 | `help [command]` | `h` | komennot | `?`-ohje; komennon kanssa sen muoto ja selitys listan paikalla, kenttä jää auki eikä värähdä |
 
 Kaikki komennot toimivat etualan välilehteen, ja jaetussa näkymässä
@@ -995,12 +997,50 @@ merkkijonona ja jäsennys, joka palauttaa muutoksen tai nilin:
 | `:set` | Kaikki asetukset (oma vaihe 12) |
 | `:set`in nimet | `SettingsItem.id`t (`vim.keys`, `tabs.layout`), samat kuin benchissä ja `settings_layout.py`:ssä |
 | Tab | Vimin wildmenu: Tab kirjoittaa seuraavan ehdokkaan kenttään, ⇧Tab edellisen |
-| `:map` / `:unmap` | Myöhemmin (12.10) |
+| `:map` / `:unmap` | Ensin myöhemmäksi, sitten tehty vaiheena 13 (12.11) |
 
 ### 12.10 Myöhemmin
 
-1. **`:map` ja `:unmap` riviltä**, kirjoittaen kartoituskenttään
-   (`vim.maps`).
-2. **Komentorivi alareunassa** Vimin tapaan jätetään pois, koska kenttä on
+1. **Komentorivi alareunassa** Vimin tapaan jätetään pois, koska kenttä on
    sama kuin ⌘T:n. Jos osoiterivi on käytössä (`addressLine`), komentorivi
    nousee siihen kuten ⌘L.
+2. **`set name&`** (oletusarvo), kohta 12.6.
+
+### 12.11 `:map` ja `:unmap`
+
+Tila: **toteutettu** · 2026-11-29 · haara `vim-map`
+
+`:map` ja `:unmap` kirjoittavat rivejä Settings › Vim keys › Custom key
+mappings -kenttään (`vim.maps`). Rivit ovat samat, jotka kenttä jo lukee
+(`VimMappings`), joten komentoriviltä kartoitettu näkyy kentässä, sitä voi
+muuttaa siellä, ja Vimium-konfiguraation voi edelleen liittää sellaisenaan.
+
+| Rivi | Mitä tekee |
+|---|---|
+| `map {keys} {command}` | poistaa näppäimen omat `map`- ja `unmap`-rivit ja lisää `map {keys} {command}` loppuun |
+| `map {keys}` | näyttää kentässä, mitä näppäin tekee nyt (`gt  nextTab  Next tab`) |
+| `map` | `?`-ohje: kaikki näppäimet |
+| `unmap {keys}` | poistaa näppäimen omat rivit; jos näppäin on silti oletuksissa, lisää `unmap {keys}` |
+
+- Lyhenteet `nmap`, `nnoremap` ja `nunmap` toimivat kuten Viebissä.
+  Kartoitukset eivät ole rekursiivisia, joten `map` ja `noremap` tekevät
+  saman.
+- Saman näppäimen rivit tunnistetaan kirjoitusasusta riippumatta: `<C-D>`
+  on `<c-d>`, ja `<leader>x` on sama kuin `,x`, kun leader on `,`.
+  Kommentit ja muut rivit jäävät ennalleen.
+- Virheet ovat samat kuin kentässä, esim. "No command nothingLikeIt here"
+  ja "<a-x>: ⌥ and ⌘ aren't Vim's keys here". Virheellistä riviä ei
+  kirjoiteta.
+- `unmap` näppäimelle, jota ei ole kartoitettu, on virhe ("x isn't mapped").
+- **Täydennys:** näppäinten kohdalla lista näyttää nyt kartoitetut näppäimet
+  (`␣s`, `gt`) ja niiden komennot, jotta ne voi kartoittaa uudelleen.
+  Näppäinten jälkeen se näyttää komennot Vimiumin nimillä tai otsikon
+  sanoilla ja kunkin nykyisen näppäimen. `unmap` näyttää kartoitetut
+  näppäimet.
+- **Ohje:** `map [keys] [command]`, korostettuna se, jota kirjoitetaan.
+  Selityksenä on, mitä näppäimet tekevät nyt ("x is removeTab now: Close
+  tab") tai mitä niistä tulee ("x: Reload").
+- `let mapleader` ja `unmapAll` jäävät kenttään. `:unmapAll` veisi myös
+  `:`-näppäimen, ja komentoriville pääsisi enää kentän `:`-merkillä.
+- Koodi on `VimMapLine.swift`issä. Testit ovat `VimMapLineTests`issä ja
+  `Tests/vim_command.py`:ssä.
