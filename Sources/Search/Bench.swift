@@ -2732,6 +2732,7 @@ final class Bench {
                     "commanding": browser.commanding,
                     "hint": browser.typing.hint.map { ([$0.name] + $0.params).joined(separator: " ") } ?? "",
                     "hintLit": browser.typing.hint?.lit ?? -1,
+                    "hintDetail": browser.typing.hint?.detail ?? "",
                     "commandNote": browser.typing.commandNote ?? "",
                 ]
                 out.merge(extra) { _, new in new }

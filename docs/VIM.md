@@ -343,7 +343,7 @@ toimivaksi kytkin pois päältä.
 | 9 | Spacet | `gn`/`gp`, `h`/`l` välilehtilistassa (kohta 10) |
 | 10 | Leader | `<leader>`, which-key-vihje, `<leader> s` ja `<leader> t` -valikot, `<leader><leader>` (kohta 11) |
 | 11 | Komentorivi | `:`, komentotila osoitekentässä, Tab-täydennys, parametriohjeet, omat komennot, Vim- ja valikkokomennot nimeltä, komentohistoria (kohta 12) |
-| 12 | `:set` | Jokainen asetus nimeltä, arvojen täydennys, kattavuustesti (kohta 12.6) |
+| 12 | `:set` | Jokainen asetus nimeltä, arvojen täydennys, `:settings <setting>`, kattavuustesti (kohta 12.6) |
 
 ## 10. Spacet (vaihe 9)
 
@@ -668,7 +668,7 @@ unmap <leader><leader>
 
 ## 12. Komentotila (vaiheet 11 ja 12)
 
-Tila: **vaihe 11 toteutettu** · 2026-11-29 · haarat `vim-command-spec` ja `vim-command` ·
+Tila: **toteutettu** · 2026-11-29 · haarat `vim-command-spec`, `vim-command` ja `vim-set` ·
 haastattelun päätökset kohdassa 12.9
 
 Vimin ja Viebin tapaan `:` avaa komentorivin. Erillistä riviä ikkunan
@@ -807,7 +807,7 @@ törmäävät, ylempi voittaa.
 | `split` | `vsplit` | – | Tabs › Split Current Page (`tabs.split`) |
 | `print`, `reader`, `devtools`, `pip`, `hide` | – | – | valikkokomennot `file.print`, `view.reader`, `view.inspector`, `view.float`, `view.hide` |
 | `bookmarks`, `history`, `downloads` | – | – | paneelit kuten `AddressCommand` |
-| `settings [page]` | – | Asetusten sivut nimeltä | avaa Asetukset sivulta; vaiheessa 12 myös asetuksen rivi (`VimList.selected`) |
+| `settings [page \| setting]` | – | Asetusten sivut nimeltä, sitten asetukset id:llä (12.6) | avaa Asetukset sivulta tai asetuksen rivin kohdalta |
 | `set {setting}[=value]` | `se` | kohta 12.6 | kohta 12.6 |
 | `help [command]` | `h` | komennot | `?`-ohje; komennon kanssa sen muoto ja selitys listan paikalla, kenttä jää auki eikä värähdä |
 
@@ -844,62 +844,93 @@ saatavuus (`available(in:)`, kuten `AddressCommand`) ja `run`.
 
 ### 12.6 `:set` (vaihe 12)
 
+Tila: **toteutettu** · 2026-11-29 · haara `vim-set`
+
 Jokainen Asetusten rivi, jolla on säädin, on muutettavissa nimellä.
 
-**Nimet** ovat `SettingsItem.id`t: `vim.keys`, `tabs.layout`, `glass`.
-Ne ovat jo vakaita, koska bench ja `Tests/settings_layout.py` käyttävät
-niitä. Täydennys löytää asetuksen myös otsikon ja `words`ien sanoilla
-(`SettingsIndex.find`), joten `:set dark⇥` löytää Light and dark -ryhmän
-asetukset. Rivillä on nimi, otsikko ja nykyinen arvo.
+**Nimet** ovat `SettingsItem.id`t: `vim.keys`, `tabs.layout`,
+`window.glass`. Ne ovat jo vakaita, koska bench ja
+`Tests/settings_layout.py` käyttävät niitä. Täydennys tarjoaa ensin
+asetukset, joiden id alkaa kirjoitetulla. Jos sellaisia ei ole, se hakee
+otsikon ja `words`ien sanoilla (`SettingsIndex.find`), joten `:set vimium⇥`
+löytää `vim.keys`in. Kolmella kirjaimella Find löytää puolet Asetuksista,
+joten sitä ei käytetä, kun jokin id alkaa kirjoitetulla. Rivillä on id,
+otsikko, rivin oma ikoni ja nykyinen arvo (`.settingsOnly`-rivillä
+"Settings").
 
 **Muoto** on Vimin:
 
 | Rivi | Kytkin | Valinta, luku, teksti |
 |---|---|---|
-| `set name` | päälle | näyttää arvon ohjeessa |
+| `set name` | päälle | näyttää arvon kentässä |
 | `set noname` | pois | virhe |
-| `set name!` | vaihtaa | seuraava vaihtoehto |
+| `set name!`, `set invname` | vaihtaa | seuraava vaihtoehto, lopusta alkuun |
 | `set name?` | näyttää arvon | näyttää arvon |
-| `set name=value` | `on`/`off`/`true`/`false` | arvo |
-| `set name&` | oletus | oletus |
+| `set name=value`, `set name:value` | `on`/`off`/`true`/`false`/`yes`/`no`/`1`/`0` | arvo, kirjainkoosta välittämättä |
 
-`=`-merkin jälkeen lista näyttää arvot: kytkimelle `on` ja `off`,
-valinnalle vaihtoehdot nimillään (`rawValue`) ja otsikoillaan (`title`),
-luvulle sallitun välin ohjeessa. Ohjeessa on aina nykyinen arvo. Useampi
-asetus samalla rivillä (`set a b=c`) ajetaan järjestyksessä, ja ensimmäinen
-virhe pysäyttää.
+- Asetuksen oma nimi luetaan ennen `no`- ja `inv`-etuliitettä, joten
+  `notifications.ask` on asetus eikä `no` + `tifications.ask`.
+- **`set name&` (oletusarvo) jätettiin pois.** Preferences lukee
+  oletuksensa vain käynnistyessään, eikä niitä saa erikseen ilman
+  sivuvaikutuksia (`SyncDefault.settle`).
+- **Useampi asetus samalla rivillä** (`set a b=c`): kaikki tarkistetaan
+  ennen kuin mitään muutetaan, joten virheellinen rivi ei muuta mitään. Rivi,
+  joka vain kysyy (`set look? glyph?`), vastaa listan paikalla
+  (`glyph=letters  look=system`), eikä kenttä värähdä eikä sulkeudu.
+- `=`-merkin jälkeen lista näyttää arvot: kytkimelle `on` ja `off`,
+  valinnalle vaihtoehdot nimillään (`rawValue`) ja otsikoillaan (`title`),
+  nykyinen merkittynä "(now)". Tab valinnan nimen kohdalla kirjoittaa
+  perään `=`, kytkimen kohdalla ei mitään.
+- Parametriohjeessa on asetuksen otsikko, nykyinen arvo ja mitä se ottaa:
+  "Tabs show: letters, takes letters, icons". Luvulle väli ("0 to 1"), sivun
+  zoomille Asetusten askeleet ("50% to 300%, by 5").
 
 **Toteutus:** uusi `VimSet.swift`, jossa on taulukko
 `VimSet.settings: [String: VimSetting]`. Jokainen rivi on yksi
-`SettingsItem.id` ja tyypitetty kahva Preferencesiin:
+`SettingsItem.id`. `VimSetting` on struct, jossa on laji (`toggle`,
+`choice`, `number`, `text`, `settingsOnly(reason)`), arvon luku
+merkkijonona ja jäsennys, joka palauttaa muutoksen tai nilin:
 
 ```swift
-enum VimSetting {
-    case toggle(ReferenceWritableKeyPath<Preferences, Bool>)
-    case choice(get: (Preferences) -> String, set: (Preferences, String) -> Bool, values: [(name: String, title: String)])
-    case number(ReferenceWritableKeyPath<Preferences, Double>, ClosedRange<Double>)
-    case text(ReferenceWritableKeyPath<Preferences, String>)
-    /// Ei muutettavissa rivillä: avaa Asetukset sen kohdalta.
-    case settingsOnly(reason: String)
-}
+"vim.keys": .toggle(\.vimKeys),
+"tabs.layout": .choice(\.tabsLayout, glide: true),   // VimChoice: CaseIterable, String-raw, title
+"window.glass.clear": .number(\.glassClear, 0...1),
+"pageZoom": .percent(\.pageZoom, stops: Preferences.zooms),
+"vim.hints": .text(\.vimHintCharacters),
+"sites.keep": .toggle(\.keepsSignIns, inverted: true),
+"icloud": .settingsOnly("Sync with iCloud is turned on and off in Settings"),
 ```
 
 - Arvo kirjoitetaan **samaan Preferencesin ominaisuuteen kuin Asetusten
   säädin** (Settings.swift, `case "vim.keys": Switch(on: $prefs.vimKeys)`),
-  jolloin `didSet` hoitaa tallennuksen ja sivuvaikutukset samoin. Kun säädin
-  tekee muutakin kuin kirjoittaa arvon, rivi käyttää samaa funktiota
-  (`SettingsIndex.apply`in yhdistetyt säätimet).
-- `.settingsOnly`: rivit, jotka kysyvät jotain tai avaavat paneelin
-  (Sync with iCloud, oletusselain, kansion valinta, Bring things over,
-  hakusanat, reitit). `:set icloud` avaa Asetukset sen rivin kohdalta ja
-  sanoo syyn. Rivit, joilla ei ole säädintä (`.note`), eivät ole mukana.
-- Asetus, joka ei nyt vaikuta (`parent` pois päältä, `SettingsIndex.applies`),
-  on mukana mutta himmeänä, ja ohjeessa lukee "No effect while … is off".
-- Taulukko kirjoitetaan käsin. Settings.swift-tiedostoa ei muuteta, jotta
-  upstreamin yhdistäminen pysyy helppona. **Kattavuustesti** (12.8) pitää
-  taulukon ajan tasalla: jokainen `SettingsIndex.items`-rivi, jolla on
-  säädin, on taulukossa, myös `.settingsOnly`na. Kun upstream lisää
-  asetuksen, testi kaatuu ja kertoo rivin nimen.
+  jolloin `didSet` hoitaa tallennuksen ja sivuvaikutukset samoin.
+  Yhdistetyt säätimet (`tabsLayout`, `sleepChoice`, `floatOwn`,
+  `peekChoice`) ovat Preferencesin laskettuja ominaisuuksia ja käyvät
+  samalla tavalla. Kun säädin liu'uttaa ikkunan uuteen muotoon
+  (`withAnimation(Motion.glide)`), `glide: true` tekee saman.
+- Valinnat ilman omaa tyyppiään: `tabs.newPlace` (`next`, `top`, `end`),
+  `tabs.close.after` (`never`, `halfDay`, `day`, `week`, `month`) ja
+  `search.shift` (`off` ja hakukoneet).
+- `.settingsOnly`: rivit, jotka kysyvät jotain, avaavat paneelin tai ovat
+  nappeja (Sync with iCloud, oletusselain, kansion valinta, Bring things
+  over, hakusanat, Contacts, tyhjennysnapit, kolmen rastin rivit
+  `helm.shown` ja `foot.shown`). `:set icloud` avaa Asetukset sen rivin
+  kohdalta ja sanoo syyn (`browser.announce`). Muiden asetusten kanssa
+  samalla rivillä se on virhe. Rivit, joilla ei ole säädintä (`.note`),
+  ja useamman rivin säiliöt (`within`) eivät ole mukana.
+- **Asetukset rivin kohdalta:** `Browser.settingsRow` ja pieni koukku
+  Settings.swiftissä (`showAsked`): Find a setting saa rivin otsikon, ja
+  rivi valitaan Vim-näppäimille (`vim.selected`). Sama koukku palvelee
+  `:settings <setting>`iä, joka avaa minkä tahansa asetuksen rivin.
+- Asetus, joka ei nyt vaikuta (`SettingsIndex.applies`), on mukana, ja
+  ohjeessa lukee "No effect while … is off".
+- Taulukko kirjoitetaan käsin, eikä Settings.swiftin säätimiin kosketa.
+  **Kattavuustesti** (`VimSetTests.testEveryRowOfSettingsIsInTheTable`)
+  pitää taulukon ajan tasalla: jokainen säätimellinen `SettingsIndex`-rivi
+  on taulukossa, myös `.settingsOnly`na, eikä taulukossa ole nimiä, joita
+  `SettingsIndex` ei tunne. Kun upstream lisää asetuksen, testi kaatuu ja
+  kertoo rivin nimen. Toinen testi tarkistaa, että jokaisen valinnan ja
+  kytkimen nykyinen arvo on sen arvojen joukossa.
 
 ### 12.7 Muutokset
 
@@ -907,8 +938,11 @@ enum VimSetting {
   `vim`, `menus`, `commands(in:)`, `lookup`), täydennykset ja
   parametriohje (`answer`), `prepare`, historia. Wildmenun kierto on
   `Browser.completeCommand`issa.
-- **`VimSet.swift`** (uusi, vaihe 12): `VimSetting`, asetustaulukko,
-  `:set`in jäsennys ja arvojen täydennys.
+- **`VimSet.swift`** (uusi, vaihe 12): `VimSetting`, `VimChoice`,
+  asetustaulukko, `:set`in jäsennys (`read`, `prepare`), täydennys
+  (`values`, `found`) ja ohje (`detail`).
+- **`Settings.swift`** (vaihe 12): `showAsked`, joka avaa `settingsRow`n
+  rivin.
 - **`Vim.swift`**: `enterCommandMode` (`VimCommand`, oletus `:`, `title`,
   ryhmä Opening), ohjeeseen ryhmä Commands.
 - **`Browser.swift`**: `commandLine`/`commanding`, `openCommandLine`,

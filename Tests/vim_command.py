@@ -14,7 +14,8 @@ form stands above the list, Return runs the line (b and a tab's name goes
 to it), a line that can't run stays with the field shivering, Escape puts
 it away whatever was typed. A : typed first in ⌘T's field makes it the
 command line, and ⌫ on it empty makes it an address field again. An empty
-line offers the lines run before.
+line offers the lines run before. :set completes a setting's id and its =,
+changes it as Settings' control does, and set name? answers in the field.
 """
 import sys
 import time
@@ -29,7 +30,7 @@ t = sv.T()
 # Key codes on a US layout; the field reads the characters, not the code.
 CODES = {"a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12,
          "w": 13, "e": 14, "r": 15, "y": 16, "t": 17, "o": 31, "u": 32, "i": 34, "p": 35, "l": 37, "j": 38,
-         "k": 40, "n": 45, "m": 46, " ": 49, ":": 41}
+         "k": 40, "n": 45, "m": 46, " ": 49, ":": 41, ".": 47, "=": 24, "?": 44}
 TAB, RETURN, ESC, DELETE = (48, "\t"), (36, "\r"), (53, "\x1b"), (51, "\x7f")
 
 
@@ -50,7 +51,7 @@ def press(code, chars, mods=None, settle=0.25):
 
 def type_(text, settle=0.4):
     for ch in text:
-        press(CODES[ch.lower()], ch, ["shift"] if ch.isupper() or ch == ":" else [], settle=0.08)
+        press(CODES[ch.lower()], ch, ["shift"] if ch.isupper() or ch in ":?" else [], settle=0.08)
     time.sleep(settle)
 
 
@@ -130,6 +131,21 @@ try:
          and placeholder() != "Command", (st, placeholder()))
     key(ESC, settle=0.6)
     sv.sp("select", id=a); time.sleep(0.6)
+
+    # :set (VimSet.swift).
+    colon(); type_("set vim.h"); key(TAB)
+    st = field()
+    t.ok("set completes a setting's id and its =", st["typed"] == "set vim.hints=", st["typed"])
+    t.ok("the form says what it is now", st["hint"] == "set {setting}[=value]…"
+         and "sadfjklewcmpgh, takes some letters" in st["hintDetail"], (st["hint"], st["hintDetail"]))
+    type_("asdf"); key(RETURN, settle=0.6)
+    values = sv.cmd({"do": "settings"})["values"]
+    t.ok("Return changes it", values.get("vim.hints") == "asdf" and not field()["commanding"], values.get("vim.hints"))
+    colon(); type_("set vim.hints?"); key(RETURN, settle=0.6)
+    st = field()
+    t.ok("set name? answers in the field", st["commanding"] and st["commandNote"] == "vim.hints=asdf", st["commandNote"])
+    key(ESC, settle=0.6)
+    sv.cmd({"do": "settings", "set": "vim.hints", "value": "sadfjklewcmpgh"}); time.sleep(0.3)
 
     colon()
     st = field()

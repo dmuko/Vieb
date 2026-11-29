@@ -143,6 +143,9 @@ struct SettingsPanel: View {
             if asTab { tabbed } else { card }
         }
         .onChange(of: browser.settingsFind) { _, _ in finding = true }
+        // A row asked for by Vim's :set or :settings (VimSet.swift).
+        .onAppear { showAsked() }
+        .onChange(of: browser.settingsRow) { _, _ in showAsked() }
         // Find a setting takes the keys as Settings opens, as System
         // Settings' search does: type a setting's name at once (#1611).
         // A turn later, once the tab has taken the window's keys.
@@ -160,6 +163,15 @@ struct SettingsPanel: View {
         .onChange(of: page) { _, page in if page == .whatsNew { sawNews() } }
         .onChange(of: page) { _, _ in vim.selected = nil }
         .onChange(of: query) { _, _ in vim.selected = nil }
+    }
+
+    /// The row :set or :settings asked for: found by its name, and lit for
+    /// Vim's keys once the list has it.
+    private func showAsked() {
+        guard let id = browser.settingsRow, let item = SettingsIndex.item(id) else { return }
+        browser.settingsRow = nil
+        query = item.title
+        DispatchQueue.main.async { vim.selected = id }
     }
 
     /// The rows as Vim's keys walk them (Vim.swift): what the page draws,
