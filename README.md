@@ -4,14 +4,19 @@ A small, fast, quiet web browser for the Mac, driven from the keyboard. **Wim** 
 
 ![Wim, with its tabs down the left and a page taking the rest of the window](.github/screenshot.png)
 
-macOS 14 or later · build it yourself: `./build.sh`, then open `build/Wim.app`
+```bash
+brew install --cask dmuko/tap/wim
+```
+
+Apple Silicon, macOS 14 or later. `brew upgrade --cask wim` brings the next release. Or build it yourself: `./build.sh`, then open `build/Wim.app`.
 
 ### How Wim differs from Search
 
 - **Its own app.** `Wim.app`, bundle id `com.dmuko.wim`, data in `~/Library/Application Support/Wim/`. It runs beside an installed Search without sharing settings, passwords or sign-ins. The first time it opens, it copies Search's folder and settings, so your tabs, pins, spaces, bookmarks and history come along. Cookies, sign-ins and saved passwords stay with Search.
-- **No Office Commun services.** Wim doesn't read Search's update feed, so there are no automatic updates, and no developer tools packages or AI engine downloads either. It also leaves out the news-by-email and iPhone beta sign-ups. Help › Send Feedback… opens a new issue in [dmuko/Wim](https://github.com/dmuko/Wim/issues).
+- **No Office Commun services.** Wim doesn't read Search's update feed, so it updates through Homebrew instead, and there are no developer tools packages or AI engine downloads. It also leaves out the news-by-email and iPhone beta sign-ups. Help › Send Feedback… opens a new issue in [dmuko/Wim](https://github.com/dmuko/Wim/issues).
 - **Vim keys**, behind Settings › Keyboard & Mouse › Vim keys and off by default.
-- The code stays Search's own (`Sources/Search`, the `Search` SwiftPM targets), so `git merge upstream/main` stays easy. The name people see is set in `Sources/Search/Brand.swift`.
+- **No passkeys or Sync with iCloud, for now.** Both need a provisioning profile for Wim's bundle id, which its builds don't have yet.
+- **A fork for good.** Wim isn't headed upstream; it takes in Search's changes by merging `upstream/main`. The code stays Search's own (`Sources/Search`, the `Search` SwiftPM targets) so those merges stay easy, and the name people see is set in `Sources/Search/Brand.swift`. What Wim adds is in [WIM-CHANGELOG.md](WIM-CHANGELOG.md); how merging and releasing go is in [FORK.md](FORK.md).
 
 The rest of this file is Search's README, with the app's name changed.
 

@@ -9,8 +9,8 @@
   <key>com.apple.security.device.audio-input</key><true/>
   <key>com.apple.security.personal-information.location</key><true/>
   <key>com.apple.security.personal-information.addressbook</key><true/>
-  <key>com.apple.application-identifier</key><string>7BYKA895MC.com.dmuko.wim</string>
-  <key>com.apple.developer.team-identifier</key><string>7BYKA895MC</string>
+  <key>com.apple.application-identifier</key><string>XSZ93868FT.com.dmuko.wim</string>
+  <key>com.apple.developer.team-identifier</key><string>XSZ93868FT</string>
   <key>com.apple.developer.web-browser.public-key-credential</key><true/>
   <!-- Sync with iCloud (ICloudSync.swift, SYNC.md in Search-iOS): the
        person's private CloudKit database in this container. -->

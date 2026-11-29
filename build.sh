@@ -91,7 +91,10 @@ if [ "$DEV" = 1 ]; then
     *) SHOWN="$NAME-$FEATURE" ;;
   esac
 fi
-VERSION="$(tr -d '[:space:]' < VERSION)"
+# Wim: VERSION stays Search's, as merged from upstream; ./release.sh hands
+# a release its own, the Search version with a fourth number (1.0.22.1),
+# in WIM_VERSION.
+VERSION="${WIM_VERSION:-$(tr -d '[:space:]' < VERSION)}"
 # A build number that only ever goes up, so the updater can tell newer from
 # older without parsing version strings.
 BUILD="$(date +%Y%m%d%H%M)"
