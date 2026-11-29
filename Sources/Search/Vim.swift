@@ -1468,10 +1468,24 @@ struct VimLayer: View {
         tabs = vim.tabCursor
     }
 
+    /// Settings › Hide the page behind the field, for the leader's panels.
+    private var hidesPage: Bool { vim.browser?.prefs.fieldHidesPage ?? false }
+
     var body: some View {
         ZStack {
             if vim.helping {
                 VimHelp(map: vim.map) { vim.helping = false }
+                    .transition(.opacity)
+            }
+            // The page out of the way while a leader's panel is up, as under
+            // ⌘K's field (Omnibox.swift). One cover for both panels, so going
+            // from what can follow to the tabs or the spaces doesn't take it
+            // away and bring it back.
+            if covering {
+                Rectangle()
+                    .fill(Palette.ground.opacity(hidesPage ? 1 : 0.74))
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
                     .transition(.opacity)
             }
             if let menu = vim.menu {
@@ -1499,6 +1513,12 @@ struct VimLayer: View {
         .animation(.easeOut(duration: 0.12), value: vim.helping)
         .animation(.easeOut(duration: 0.12), value: vim.menu == nil)
         .animation(.easeOut(duration: 0.12), value: vim.showsNext)
+        .animation(.easeOut(duration: 0.12), value: covering)
+    }
+
+    /// A leader's panel is up: a menu, or what can follow the keys typed.
+    private var covering: Bool {
+        vim.menu != nil || (vim.showsNext && !vim.pending.isEmpty)
     }
 
     private var badge: String? {
