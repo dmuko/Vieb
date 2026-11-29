@@ -175,7 +175,7 @@ struct ApplePairingCard: View {
     private var detail: String {
         switch apple.state {
         case .starting: return "Your Mac shows a six-digit code in a moment"
-        case .code, .checking: return "Six digits, from the Passwords window. Once per launch of Search."
+        case .code, .checking: return "Six digits, from the Passwords window. Once per launch of Wim."
         default: return "Apple Passwords"
         }
     }
