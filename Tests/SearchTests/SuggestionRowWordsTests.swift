@@ -53,6 +53,18 @@ final class SuggestionRowWordsTests: XCTestCase {
         XCTAssertNil(search.after)
     }
 
+    /// Wim's command line (VimCommandLine.swift): a row shows the word it
+    /// completes, not the whole line; an address loses its www, a command
+    /// or a setting (one with a symbol) is shown as it is, the title after.
+    func testACommandLineRowShowsTheWordItCompletes() {
+        let address = Omnibox.Row.words(for: offer("www.example.com/a", "Example", .line(shown: "www.example.com/a", keys: nil, symbol: nil)))
+        XCTAssertEqual(address.lead, "example.com/a")
+        XCTAssertEqual(address.after, "Example")
+        let command = Omnibox.Row.words(for: offer("www.thing", "", .line(shown: "www.thing", keys: "x", symbol: "gearshape")))
+        XCTAssertEqual(command.lead, "www.thing")
+        XCTAssertNil(command.after)
+    }
+
     /// Two docs on the same long address, drawn as wide as the field's list:
     /// they no longer come out the same picture.
     func testTwoDocsOnOneAddressLookDifferent() throws {
