@@ -82,6 +82,7 @@ struct AddressLine: View {
         var body: some View {
             HStack(spacing: 6) {
                 if browser.editingInline {
+                    if browser.commanding { CommandChip(size: 12) }
                     AddressField(browser: browser, size: 12)
                 } else {
                     Text(address.isEmpty ? "Search or enter address" : address)

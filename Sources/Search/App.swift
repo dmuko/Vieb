@@ -2086,6 +2086,12 @@ struct ContentView: View {
                 browser.closeFind()
                 return true
             }
+            // Vim's command line goes in one Escape, as in Vim, whatever
+            // was typed or walked to (VimCommandLine.swift).
+            if browser.commanding {
+                browser.closeCommandLine()
+                return true
+            }
             // One step at a time: the list first, then the field. Not with
             // bookmarks alone (Vim's b), whose first row is picked from the
             // start: there one Escape puts the field away, as in Vimium.
@@ -2185,6 +2191,8 @@ struct ContentView: View {
                 browser.walk(flags.contains(.shift) ? -1 : 1)
                 return true
             }
+            // Nothing to complete on the command line: Tab stays in it.
+            if browser.commanding { return true }
             return false
         }
 

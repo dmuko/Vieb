@@ -13,6 +13,11 @@ final class FieldState: ObservableObject {
     /// the arrow keys: Return takes it, and the field keeps what was typed.
     @Published var pickedByTyping = false
     @Published var siteOffer: SearchSite?
+    /// Vim's command line (VimCommandLine.swift): the command's form above
+    /// the list, the parameter being typed lit, and a line where the list
+    /// would be for what went wrong or what a command said.
+    @Published var hint: VimCommandHint?
+    @Published var commandNote: String?
 }
 
 /// One field, in the middle, and the few places it thinks you mean. It takes
@@ -58,7 +63,7 @@ struct Omnibox: View {
     var body: some View {
         Group {
             if let width = listOnly {
-                if browser.fieldShowing, !browser.offers.isEmpty || browser.siteOffer != nil || browser.switcherNote != nil {
+                if browser.fieldShowing, !browser.offers.isEmpty || browser.siteOffer != nil || browser.switcherNote != nil || browser.commandListShowing {
                     list.frame(width: width)
                 }
             } else if fitted {
@@ -108,7 +113,7 @@ struct Omnibox: View {
                     // Present or gone, not always-on-and-hidden: the list keeps
                     // the appear and disappear it had, and the overlay is what
                     // keeps that from moving the field.
-                    if !browser.offers.isEmpty || browser.siteOffer != nil || browser.switcherNote != nil {
+                    if !browser.offers.isEmpty || browser.siteOffer != nil || browser.switcherNote != nil || browser.commandListShowing {
                         list
                             .frame(width: width)
                             .offset(y: Self.fieldHeight + 8)
@@ -125,7 +130,7 @@ struct Omnibox: View {
                 // an animation of its own. Its rows follow what was typed or
                 // pasted at once — sliding into place on a spring between
                 // keystrokes, they trailed behind the field.
-                .animation(Motion.quick, value: browser.offers.isEmpty && browser.siteOffer == nil && browser.switcherNote == nil)
+                .animation(Motion.quick, value: browser.offers.isEmpty && browser.siteOffer == nil && browser.switcherNote == nil && !browser.commandListShowing)
                 .animation(Motion.settle, value: refused)
             }
         }
@@ -137,10 +142,14 @@ struct Omnibox: View {
             if let site = browser.siteChip {
                 SiteChip(site: site)
                     .transition(.scale(scale: 0.9, anchor: .leading).combined(with: .opacity))
+            } else if browser.commanding {
+                CommandChip()
+                    .transition(.scale(scale: 0.9, anchor: .leading).combined(with: .opacity))
             }
             AddressField(browser: browser, tab: tab)
         }
             .animation(Motion.quick, value: browser.siteChip)
+            .animation(Motion.quick, value: browser.commanding)
             .frame(height: 22)
             .padding(.horizontal, 22)
             .padding(.vertical, 14)
@@ -191,6 +200,9 @@ struct Omnibox: View {
     /// is kept, only anchored to its own top edge.
     private var list: some View {
         VStack(spacing: 0) {
+            if browser.commanding, let hint = typing.hint {
+                CommandHintRow(hint: hint)
+            }
             if let site = browser.siteOffer {
                 SiteOfferRow(site: site)
                     .contentShape(Rectangle())
@@ -201,7 +213,7 @@ struct Omnibox: View {
                     .contentShape(Rectangle())
                     .onTapGesture { browser.take(offer) }
             }
-            if let note = browser.switcherNote {
+            if let note = browser.switcherNote ?? (browser.commanding ? typing.commandNote : nil) {
                 Text(note)
                     .font(.system(size: 13))
                     .foregroundStyle(Palette.muted)
@@ -248,6 +260,8 @@ struct Omnibox: View {
                         }
                     case .command:
                         symbol("command")
+                    case .line(_, _, let mark?):
+                        symbol(mark)
                     case .searched:
                         // Words you searched this site for before: yours, not
                         // the site's, so a mark of their own.
@@ -264,7 +278,7 @@ struct Omnibox: View {
                 .frame(width: 14, height: 14)
                 // The row reads as 1.0.4's did, without the www; the key
                 // itself keeps it, for completing and going there.
-                Text(offer.kind == .suggested || offer.kind == .searched ? offer.key : Address.withoutWWW(offer.key))
+                Text(shownWords)
                     .font(.system(size: 13))
                     .foregroundStyle(Palette.ink)
                     .lineLimit(1)
@@ -281,6 +295,11 @@ struct Omnibox: View {
                 if case .command(let command) = offer.kind, let key = command.key {
                     Text(key)
                         .font(.system(size: 12))
+                        .foregroundStyle(Palette.muted)
+                }
+                if case .line(_, let keys?, _) = offer.kind {
+                    Text(keys)
+                        .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(Palette.muted)
                 }
                 if offer.kind == .bookmark {
@@ -307,6 +326,14 @@ struct Omnibox: View {
             }
             .onHover { hovering = $0 }
             .animation(Motion.quick, value: hovering)
+        }
+
+        /// The row reads as 1.0.4's did, without the www; the key itself
+        /// keeps it, for completing and going there. A command line's row
+        /// shows the word it completes, not the whole line.
+        private var shownWords: String {
+            if case .line(let shown, _, let symbol) = offer.kind { return symbol == nil ? Address.withoutWWW(shown) : shown }
+            return offer.kind == .suggested || offer.kind == .searched ? offer.key : Address.withoutWWW(offer.key)
         }
 
         private func symbol(_ name: String) -> some View {
@@ -366,6 +393,57 @@ private struct SiteChip: View {
         .background(Palette.wash, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Searching \(site.name)")
+    }
+}
+
+/// The command line's mark, where a site's chip stands (VimCommandLine.swift).
+struct CommandChip: View {
+    var size: CGFloat = 13
+    var body: some View {
+        Text(":")
+            .font(.system(size: size, weight: .semibold, design: .monospaced))
+            .foregroundStyle(Palette.ink)
+            .padding(.horizontal, 7)
+            .frame(height: 22)
+            .background(Palette.wash, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Command line")
+    }
+}
+
+/// The command being typed, above the command line's list: its name and
+/// what it takes, the one being typed lit, then what it does.
+private struct CommandHintRow: View {
+    let hint: VimCommandHint
+    var body: some View {
+        HStack(spacing: 10) {
+            form
+                .font(.system(size: 12, design: .monospaced))
+                .lineLimit(1)
+                .fixedSize()
+            Text(hint.detail)
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.muted)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(([hint.name] + hint.params).joined(separator: " ") + ", " + hint.detail)
+    }
+
+    private var form: Text {
+        var text = part(hint.name, lit: hint.lit == nil)
+        for (index, param) in hint.params.enumerated() {
+            text = text + Text(" ") + part(param, lit: hint.lit == index)
+        }
+        return text
+    }
+
+    private func part(_ words: String, lit: Bool) -> Text {
+        lit ? Text(words).fontWeight(.semibold).foregroundColor(.accentColor) : Text(words).foregroundColor(Palette.muted)
     }
 }
 
@@ -580,6 +658,7 @@ struct AddressField: NSViewRepresentable {
     /// In the address bar there is no doubt where: it is the tab's own.
     private static func placeholderWords(for browser: Browser) -> String {
         if let site = browser.siteChip { return "Search \(site.name)" }
+        if browser.commanding { return "Command" }
         if browser.onlyBookmarks { return browser.launching ? "New tab: search bookmarks" : "Search bookmarks" }
         if browser.editingInline { return "Enter a web address" }
         switch browser.fieldMode {
@@ -593,6 +672,7 @@ struct AddressField: NSViewRepresentable {
     /// The field's name for VoiceOver, which reads it beside what is typed,
     /// after the placeholder has gone.
     private static func accessibilityName(for browser: Browser) -> String {
+        if browser.commanding { return "Command line" }
         switch browser.fieldMode {
         case .blank: return "Address"
         case .newTab: return "Address, new tab"
@@ -829,6 +909,18 @@ struct AddressField: NSViewRepresentable {
             guard let field = note.object as? NSTextField else { return }
             let text = field.stringValue
 
+            // A : typed first, with Vim keys on: the field is the command
+            // line (VimCommandLine.swift), the : its mark, not a letter of it.
+            if text.hasPrefix(":"), browser.typed.isEmpty, browser.prefs.vimKeys, !browser.commanding,
+               !browser.summoning, !browser.onlyBookmarks, browser.siteChip == nil {
+                let rest = String(text.dropFirst())
+                field.stringValue = rest
+                browser.enterCommandLine(with: rest)
+                deleting = false
+                synced = browser.completed
+                return
+            }
+
             browser.typed = text
             guard !deleting, let ending = browser.ending else {
                 if deleting { browser.stopCompleting() }
@@ -901,6 +993,10 @@ struct AddressField: NSViewRepresentable {
                 } else {
                     textView.deleteToBeginningOfLine(nil)
                 }
+                return true
+            case #selector(NSResponder.deleteBackward(_:)) where textView.string.isEmpty && browser.commanding:
+                // ⌫ on an empty command line: the field is for an address again.
+                browser.leaveCommandLine()
                 return true
             case #selector(NSResponder.deleteBackward(_:)) where textView.string.isEmpty && browser.siteChip != nil:
                 // ⌫ on an empty field takes the site out of it.

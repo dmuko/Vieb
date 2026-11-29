@@ -432,6 +432,7 @@ final class Browser: NSObject, ObservableObject {
             if !editing, inlineEdit { inlineEdit = false }
             if !editing { editingPeek = false }
             if !editing, bookmarksField != nil { bookmarksField = nil }
+            if !editing, commandLine != nil { commandLine = nil }
             if !editing { caretAtEnd = false }
         }
     }
@@ -441,6 +442,22 @@ final class Browser: NSObject, ObservableObject {
     /// Gone with the field, or with ⌘L, ⌘T or ⌘K raising theirs over it.
     @Published private var bookmarksField: Tab.ID?
     var onlyBookmarks: Bool { bookmarksField != nil && bookmarksField == activeID && fieldShowing }
+    /// The tab whose field is Vim's command line (VimCommandLine.swift),
+    /// raised by : or by a : typed first in the field. A tab's, as
+    /// `bookmarksField`, since a blank tab's field is up without `editing`.
+    @Published private var commandLine: Tab.ID? {
+        didSet {
+            guard commandLine != oldValue else { return }
+            if commandLine == nil {
+                typing.hint = nil
+                typing.commandNote = nil
+            }
+        }
+    }
+    var commanding: Bool { commandLine != nil && commandLine == activeID && fieldShowing }
+    /// The command line has a form or a note to show, with no rows under
+    /// the field: the list stands for them alone.
+    var commandListShowing: Bool { commanding && (typing.hint != nil || typing.commandNote != nil) }
     /// While the field is up, it takes the keys with the caret after the
     /// address instead of the address selected, for changing it (Vim's ge
     /// and gE). Every time: the field can be asked for the keys twice over.
@@ -5174,6 +5191,7 @@ final class Browser: NSObject, ObservableObject {
         summoning = false
         siteChip = nil
         bookmarksField = nil
+        commandLine = nil
         caretAtEnd = false
         editing = true
         launching = true
@@ -8237,6 +8255,7 @@ final class Browser: NSObject, ObservableObject {
         launching = false
         inlineEdit = false
         bookmarksField = nil
+        commandLine = nil
         caretAtEnd = false
         summoning = true
         // Search Tabs… clicked in the menu raises it with ⌘ up, and no
@@ -8286,6 +8305,19 @@ final class Browser: NSObject, ObservableObject {
             // The most recent page is already chosen, so ⌘K then Return is the
             // whole gesture.
             picked = offers.isEmpty ? nil : 0
+            return
+        }
+
+        // Vim's command line: the commands, or what can follow the one
+        // typed, and its form above the list (VimCommandLine.swift).
+        if commanding {
+            siteOffer = nil
+            ending = nil
+            picked = nil
+            let answer = VimCommandLine.answer(typed, in: self)
+            offers = answer.offers
+            if typing.hint != answer.hint { typing.hint = answer.hint }
+            if typing.commandNote != answer.note { typing.commandNote = answer.note }
             return
         }
 
@@ -8705,6 +8737,13 @@ final class Browser: NSObject, ObservableObject {
     /// same question but must not share an answer: a list that appears under a
     /// resting cursor would otherwise rewrite the field before you had moved.
     func take(_ offer: Suggestion) {
+        // A row of the command line, clicked: into the field, as Tab
+        // writes it, for Return to run.
+        if commanding {
+            typed = offer.key
+            focusRequest += 1
+            return
+        }
         // ⌘K's own last row, chosen with the pointer: a new tab, as Return.
         let aside = summoning && active?.isBlank == false
         summoning = false
@@ -8747,6 +8786,7 @@ final class Browser: NSObject, ObservableObject {
     /// The arrow keys walk the list, and walking off the top lets go of it.
     func walk(_ step: Int) {
         guard !offers.isEmpty else { return }
+        if commanding { return completeCommand(step) }
         // A tab picked by what was typed, let go of: its address goes from
         // the grey ending too, so Return opens what was typed.
         if typing.pickedByTyping, picked == 0, step < 0 { ending = nil }
@@ -8775,6 +8815,7 @@ final class Browser: NSObject, ObservableObject {
         summoning = false
         launching = false
         bookmarksField = nil
+        commandLine = nil
         caretAtEnd = false
         // A peek in front is the page being read: its address, not the
         // one of the tab underneath (idea 691).
@@ -8804,6 +8845,88 @@ final class Browser: NSObject, ObservableObject {
         caretAtEnd = true
     }
 
+    // MARK: - Vim's command line
+
+    /// Vim's : (VimCommandLine.swift): the field, empty, as the command
+    /// line, over the page as ⌘L raises it, or in a blank tab's own.
+    func openCommandLine() {
+        if !fieldShowing { edit() }
+        guard fieldShowing, let id = activeID else { return }
+        enterCommandLine(on: id, with: "")
+    }
+
+    /// A : typed first in the field (⌘T's, ⌘L's, a blank tab's): the rest
+    /// of the line is the command's. ⌘T's floating field becomes ⌘L's,
+    /// since a command acts on the page in front, not on a tab to be.
+    func enterCommandLine(with words: String) {
+        guard fieldShowing, let id = activeID else { return }
+        enterCommandLine(on: id, with: words)
+    }
+
+    private func enterCommandLine(on id: Tab.ID, with words: String) {
+        summoning = false
+        cycling = false
+        if launching {
+            launchDraft = ""
+            launching = false
+        }
+        siteChip = nil
+        bookmarksField = nil
+        caretAtEnd = false
+        commandLine = id
+        typed = words
+        // After a command typed but not run, ⌘L's field over a blank tab
+        // would have nothing to show: the caret goes back to the field.
+        focusRequest += 1
+    }
+
+    /// ⌫ in an empty command line: the field it was, for an address.
+    func leaveCommandLine() {
+        commandLine = nil
+        typed = ""
+    }
+
+    /// Escape, or a command run: the field put away as Escape puts ⌘L's,
+    /// a blank tab's own back to an address field.
+    func closeCommandLine() {
+        commandLine = nil
+        if active?.isBlank == false { editing = false }
+        typed = ""
+    }
+
+    /// Tab and ⇧Tab, ↓ and ↑, ⌃J and ⌃K in the command line, as Vim's
+    /// wildmenu: the next row's line into the field, the list kept as it is
+    /// while they go round. The only row: taken, and what can follow it
+    /// listed. A key typed ends the round (guess).
+    func completeCommand(_ step: Int) {
+        guard commanding, !offers.isEmpty else { return }
+        if offers.count == 1 {
+            typed = offers[0].key
+            return
+        }
+        let count = offers.count
+        let next = picked.map { (($0 + step) % count + count) % count } ?? (step > 0 ? 0 : count - 1)
+        // Past guess(), which would answer the line with a list of one.
+        typing.typed = offers[next].key
+        picked = next
+        if typing.commandNote != nil { typing.commandNote = nil }
+    }
+
+    /// Return in the command line: the line run, or the field says why not
+    /// and stays, the line in it to be put right.
+    private func runCommandLine() {
+        switch VimCommandLine.prepare(typed, in: self) {
+        case .failure(let problem):
+            if problem.refused { refusals += 1 }
+            typing.commandNote = problem.message
+        case .success(let run):
+            let line = typed
+            closeCommandLine()
+            VimCommandLine.remember(line, in: self)
+            run()
+        }
+    }
+
     /// Whether ⌃J and the rest walk the field's list (Vim.swift): the caret
     /// in the address field, and a list under it. A blank tab's field too,
     /// up without `editing`.
@@ -8813,6 +8936,10 @@ final class Browser: NSObject, ObservableObject {
     }
 
     func dismiss() {
+        if commanding {
+            closeCommandLine()
+            return
+        }
         summoning = false
         cycling = false
         // The floating new tab was never a tab: nothing is left behind but
@@ -8884,6 +9011,10 @@ final class Browser: NSObject, ObservableObject {
     /// tab you were on is left as it was, behind it unless `front` (⇧⌘Return)
     /// asks to go there.
     func submit(aside: Bool = false, front: Bool = false) {
+        if commanding {
+            runCommandLine()
+            return
+        }
         // Words given to ⌘K over a page go to a new tab (see switcherFallback).
         let fromSwitcher = summoning && active?.isBlank == false
         // A page already open is switched to, not opened again.
