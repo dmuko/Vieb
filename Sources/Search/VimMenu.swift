@@ -341,18 +341,20 @@ private struct VimPanel<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text(title).font(.headline).lineLimit(1)
+                Text(title).font(.headline).foregroundStyle(Palette.ink).lineLimit(1)
                 Spacer(minLength: 24)
-                Text(hint).font(.caption).foregroundStyle(.secondary)
+                Text(hint).font(.caption).foregroundStyle(Palette.muted)
             }
             content
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
         .fixedSize(horizontal: true, vertical: false)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.separator, lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.18), radius: 18, y: 6)
+        // As solid as ⌘K's, ⌘O's and ⌘T's field (Omnibox.swift). The page
+        // behind is put out of the way by VimLayer, once for both panels.
+        .background(Palette.ground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
+        .shadow(color: .black.opacity(0.07), radius: 20, y: 6)
         .padding(.horizontal, 24)
         .padding(.bottom, 28)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
@@ -368,10 +370,10 @@ struct VimMenuPanel: View {
     var body: some View {
         VimPanel(title: menu.title, hint: menu.back ? "⌫ spaces · Esc" : "Esc") {
             if menu.waiting {
-                Text("…").font(.system(size: 13)).foregroundStyle(.secondary).frame(width: 220, alignment: .leading)
+                Text("…").font(.system(size: 13)).foregroundStyle(Palette.muted).frame(width: 220, alignment: .leading)
             } else if menu.rows.isEmpty {
                 Text(menu.kind == .tabs ? "No tabs" : "No spaces")
-                    .font(.system(size: 13)).foregroundStyle(.secondary).frame(width: 220, alignment: .leading)
+                    .font(.system(size: 13)).foregroundStyle(Palette.muted).frame(width: 220, alignment: .leading)
             } else {
                 HStack(alignment: .top, spacing: 18) {
                     ForEach(columns, id: \.first?.id) { column in
@@ -380,7 +382,7 @@ struct VimMenuPanel: View {
                                 if let heading = row.heading {
                                     Text(heading)
                                         .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(Palette.muted)
                                         .padding(.top, row.id == menu.rows.first?.id ? 0 : 6)
                                         .padding(.leading, 6)
                                 }
@@ -408,9 +410,9 @@ private struct VimMenuRow: View {
     var body: some View {
         let goes = row.label.hasPrefix(typed)
         HStack(spacing: 8) {
-            (Text(typed.isEmpty || !goes ? "" : typed).foregroundColor(.secondary)
-                + Text(goes ? String(row.label.dropFirst(typed.count)) : row.label).foregroundColor(.accentColor))
-                .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+            (Text(typed.isEmpty || !goes ? "" : typed).foregroundColor(Palette.muted)
+                + Text(goes ? String(row.label.dropFirst(typed.count)) : row.label).foregroundColor(Palette.ink))
+                .font(.system(size: 12.5, weight: .bold, design: .monospaced))
                 .frame(minWidth: 22, alignment: .leading)
             Group {
                 if let symbol = row.symbol {
@@ -425,18 +427,19 @@ private struct VimMenuRow: View {
             .frame(width: 14, height: 14)
             Text(row.title.isEmpty ? " " : row.title)
                 .font(.system(size: 12.5))
+                .foregroundStyle(Palette.ink)
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 4)
             if let count = row.count {
-                Text("\(count)").font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
+                Text("\(count)").font(.system(size: 11)).monospacedDigit().foregroundStyle(Palette.muted)
             }
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 3)
         .background {
             if row.current {
-                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.accentColor.opacity(0.12))
+                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.wash)
             }
         }
         .opacity(goes ? 1 : 0.3)
@@ -456,10 +459,10 @@ struct VimNextPanel: View {
                 ForEach(next, id: \.keys) { row in
                     HStack(spacing: 10) {
                         Text(VimKeys.shown(row.keys))
-                            .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(Color.accentColor)
+                            .font(.system(size: 12.5, weight: .bold, design: .monospaced))
+                            .foregroundStyle(Palette.ink)
                             .frame(minWidth: 22, alignment: .leading)
-                        Text(row.command.title).font(.system(size: 12.5))
+                        Text(row.command.title).font(.system(size: 12.5)).foregroundStyle(Palette.ink)
                     }
                 }
             }
