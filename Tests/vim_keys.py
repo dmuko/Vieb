@@ -180,11 +180,24 @@ try:
          (picked, sv.ev(a, "document.title")))
     key("f"); gone = key(ESC)
     t.ok("Escape takes the hints away", gone["taken"] and gone["hints"] == "", gone)
-    # The page taking them away (scrolled, resized): the keys are Vim's
-    # again, not swallowed by hints no longer there.
-    key("f"); sv.ev(a, "dispatchEvent(new Event('resize')); true"); time.sleep(0.5)
+    # A box of the page's own scrolling beside them (a carousel, a ticker)
+    # and a video's resize leave them up (github.com's front page).
+    key("f")
+    sv.ev(a, "document.body.insertAdjacentHTML('beforeend', \"<div id=ticker style='overflow:auto;height:20px'>"
+             "<div style='height:400px'></div></div>\"); true"); time.sleep(0.2)
+    sv.ev(a, "document.getElementById('ticker').scrollTop = 100; "
+             "document.getElementById('ticker').dispatchEvent(new Event('resize')); "
+             "dispatchEvent(new Event('resize')); true"); time.sleep(0.5)
+    kept = key("z")
+    t.ok("a box scrolling beside the hints leaves them up", kept["taken"] and kept["hints"] == "shown", kept)
+    key(ESC); sv.ev(a, "document.getElementById('ticker').remove(); true")
+    # The page itself scrolled: the keys are Vim's again, not swallowed by
+    # hints no longer there.
+    sv.ev(a, "document.body.insertAdjacentHTML('beforeend', \"<div id=tall style='height:3000px'></div>\"); true")
+    key("f"); sv.ev(a, "scrollBy(0, 40); true"); time.sleep(0.5)
     after = key("z")
     t.ok("the page taking the hints away ends them", after["hints"] == "" and after["taken"] is False, after)
+    sv.ev(a, "document.getElementById('tall').remove(); scrollTo(0, 0); true"); time.sleep(0.3)
     # A letter no hint goes on with is turned away; the right one still picks.
     sv.ev(a, "document.title = 'links'; true")
     key("f"); key("k"); key("k"); picked = key("f", settle=0.8)

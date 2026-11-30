@@ -1523,12 +1523,48 @@ enum VimPage {
     };
     walk(document, 0, 0);
     const state = { items: found.map((f) => ({ ...f })), host: null };
+    // Where everything scrollable under a hint stood when the hints were
+    // drawn: the page, and each box a hinted thing is inside.
+    const scrollers = new Map();
+    const at = (el) => el === document || el === document.documentElement || el === document.scrollingElement
+      ? [scrollX, scrollY] : [el.scrollLeft, el.scrollTop];
+    scrollers.set(document, at(document));
+    const looked = new Set();
+    const up = (el) => el.parentElement || (el.parentNode && el.parentNode.host) || null;
+    for (const item of state.items) {
+      for (let el = up(item.el); el && !looked.has(el); el = up(el)) {
+        looked.add(el);
+        if (el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth) scrollers.set(el, at(el));
+      }
+    }
+    const size = [innerWidth, innerHeight];
+    // Only a scroll that moved something a hint is on takes them away: a
+    // carousel, a ticker or an animation scrolling a box of its own beside
+    // them (github.com's front page) leaves them be.
+    state.scrolled = (e) => {
+      const first = (e.composedPath && e.composedPath()[0]) || e.target;
+      const target = first === window || first === document.documentElement || first === document.scrollingElement
+        ? document : first;
+      const was = scrollers.get(target);
+      if (!was) return;
+      const now = at(target);
+      if (now[0] === was[0] && now[1] === was[1]) return;
+      state.lost();
+    };
+    // The window's own size, not a video's (a <video> sends resize too,
+    // and the capture hears it).
+    state.resized = (e) => {
+      if (e.target !== window) return;
+      if (innerWidth === size[0] && innerHeight === size[1]) return;
+      state.lost();
+    };
     state.end = () => {
-      if (state.host) state.host.remove();
-      removeEventListener('scroll', state.lost, true);
-      removeEventListener('resize', state.lost, true);
-      removeEventListener('pagehide', state.lost, true);
       if (globalThis.__vimHints === state) globalThis.__vimHints = null;
+      if (state.kept) state.kept.disconnect();
+      if (state.host) state.host.remove();
+      removeEventListener('scroll', state.scrolled, true);
+      removeEventListener('resize', state.resized, true);
+      removeEventListener('pagehide', state.lost, true);
     };
     // Taken away by the page, not by a key: Search is told, so the keys
     // stop being the hints'.
@@ -1580,10 +1616,17 @@ enum VimPage {
       item.node = node;
       shadow.appendChild(node);
     });
-    (document.documentElement || document.body).appendChild(host);
+    const parent = document.documentElement || document.body;
+    parent.appendChild(host);
     state.host = host;
-    addEventListener('scroll', state.lost, true);
-    addEventListener('resize', state.lost, true);
+    // A page that puts its own markup back (hydrating, swapping the body)
+    // can take the hints out with it: they go back in.
+    state.kept = new MutationObserver(() => {
+      if (globalThis.__vimHints === state && !host.isConnected && parent.isConnected) parent.appendChild(host);
+    });
+    state.kept.observe(parent, { childList: true });
+    addEventListener('scroll', state.scrolled, true);
+    addEventListener('resize', state.resized, true);
     addEventListener('pagehide', state.lost, true);
     return true;
     """#
