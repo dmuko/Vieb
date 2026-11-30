@@ -258,7 +258,7 @@ final class VimCommandLineTests: XCTestCase {
 
     func testColonIsTheCommandLinesKey() {
         var sequence = VimSequence()
-        XCTAssertEqual(sequence.feed(":"), .run(.enterCommandMode))
+        XCTAssertEqual(sequence.feed(":"), .run(.command(.enterCommandMode)))
         XCTAssertEqual(VimCommand.enterCommandMode.group, .opening)
     }
 

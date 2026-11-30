@@ -3635,6 +3635,11 @@ final class Bench {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                 answer(["taken": taken, "pending": browser.vim.pending, "inserting": browser.vim.inserting,
                         "helping": browser.vim.helping, "finding": browser.finding,
+                        // ?'s list: at its commands, what is typed, the row lit.
+                        "helpCommands": browser.vim.helpCommands, "helpQuery": browser.vim.helpQuery,
+                        "helpRow": browser.vim.helping && browser.vim.helpCommands
+                            ? VimHelp.commandRows(browser.vim.helpQuery, map: browser.vim.map)
+                                .dropFirst(browser.vim.helpPicked).first?.name ?? "" : "",
                         "hints": browser.vim.hinting.map { $0.shown ? "shown" : "coming" } ?? "",
                         "tabs": browser.tabs.count,
                         "active": browser.activeID?.uuidString ?? "", "typing": browser.active?.typing ?? false,

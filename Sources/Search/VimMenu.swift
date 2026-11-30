@@ -314,9 +314,9 @@ extension VimKeys {
     // MARK: what can follow (which-key)
 
     /// The keys that can follow those typed, and what each runs.
-    static func next(after typed: String, in map: [String: VimCommand]) -> [(keys: String, command: VimCommand)] {
+    static func next(after typed: String, in map: [String: VimAction]) -> [(keys: String, command: VimAction)] {
         let typed = VimMappings.keys(typed)
-        return map.compactMap { entry -> (keys: String, command: VimCommand)? in
+        return map.compactMap { entry -> (keys: String, command: VimAction)? in
             let keys = VimMappings.keys(entry.key)
             guard keys.count > typed.count, keys.starts(with: typed) else { return nil }
             return (keys.dropFirst(typed.count).joined(), entry.value)
@@ -450,7 +450,7 @@ private struct VimMenuRow: View {
 /// more after the leader.
 struct VimNextPanel: View {
     let typed: String
-    let map: [String: VimCommand]
+    let map: [String: VimAction]
 
     var body: some View {
         let next = VimKeys.next(after: typed, in: map)

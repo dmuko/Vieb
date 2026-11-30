@@ -232,6 +232,19 @@ enum VimCommandLine {
         return begun.count == 1 ? begun[0] : nil
     }
 
+    /// The command a word names, whether or not it is there now (space
+    /// with spaces off), for a line of the mappings: its name or a short
+    /// name in any case, else, `begun`, the one whose name it begins.
+    static func known(_ word: String, begun: Bool = true) -> Command? {
+        let needle = word.lowercased()
+        guard !needle.isEmpty else { return nil }
+        let all = own + vim + menus
+        if let exact = all.first(where: { $0.names.contains { $0.lowercased() == needle } }) { return exact }
+        guard begun else { return nil }
+        let begins = all.filter { $0.names.contains { $0.lowercased().hasPrefix(needle) } }
+        return begins.count == 1 ? begins[0] : nil
+    }
+
     // MARK: reading a line
 
     struct Line: Equatable {
@@ -317,9 +330,16 @@ enum VimCommandLine {
     /// abbreviations while a name begins with it: letters in order find
     /// half the menu, and Tab would go round them all on the way to tabnew.
     static func named(_ typed: String, in browser: Browser) -> [Command] {
+        Array(ranked(typed, among: commands(in: browser)).prefix(limit))
+    }
+
+    /// `commands` for a name half typed, as `named` ranks them: every one,
+    /// in their own order, for nothing typed.
+    static func ranked(_ typed: String, among commands: [Command]) -> [Command] {
         let needle = typed.lowercased()
+        guard !needle.isEmpty else { return commands }
         var ranked: [(rank: Int, order: Int, command: Command)] = []
-        for (order, command) in commands(in: browser).enumerated() {
+        for (order, command) in commands.enumerated() {
             let names = command.names.map { $0.lowercased() }
             let words = command.title.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber })
             let rank: Int
@@ -331,7 +351,7 @@ enum VimCommandLine {
             ranked.append((rank, order, command))
         }
         if ranked.contains(where: { $0.rank <= 1 }) { ranked.removeAll { $0.rank == 3 } }
-        return ranked.sorted { ($0.rank, $0.order) < ($1.rank, $1.order) }.prefix(limit).map(\.command)
+        return ranked.sorted { ($0.rank, $0.order) < ($1.rank, $1.order) }.map(\.command)
     }
 
     /// What can stand for the parameter, each row the whole line.
@@ -493,25 +513,50 @@ enum VimCommandLine {
     }
 }
 
-/// The keys a command's row shows: its menu key (⇧⌘R) or its Vim key as
-/// the mappings have it (gt), worked out once for a list.
+/// The keys a command's row shows: its Vim key as the mappings have it
+/// (gt, or ␣, for a line mapped to it) or its menu key (⇧⌘R), worked out
+/// once for a list.
 @MainActor
-private struct VimKeysShown {
-    private let map: [VimCommand: String]
+struct VimKeysShown {
+    private let commands: [VimCommand: String]
+    /// Lines mapped with nothing after their command's name, by the name
+    /// it goes by (q is close's).
+    private let lines: [String: String]
 
     init(_ browser: Browser) {
-        var shortest: [VimCommand: String] = [:]
-        for (keys, command) in browser.vim.map {
-            if let had = shortest[command], (had.count, had) <= (keys.count, keys) { continue }
-            shortest[command] = keys
+        self.init(browser.vim.map)
+    }
+
+    init(_ map: [String: VimAction]) {
+        var commands: [VimCommand: String] = [:]
+        var lines: [String: String] = [:]
+        func shorter(_ keys: String, than had: String?) -> Bool {
+            guard let had else { return true }
+            return (keys.count, keys) < (had.count, had)
         }
-        map = shortest.mapValues(VimKeys.shown)
+        for (keys, action) in map {
+            switch action {
+            case .command(let command):
+                if shorter(keys, than: commands[command]) { commands[command] = keys }
+            case .line(let text, run: true):
+                let line = VimCommandLine.read(text)
+                guard line.words.isEmpty, let name = VimCommandLine.known(line.name)?.name else { continue }
+                if shorter(keys, than: lines[name]) { lines[name] = keys }
+            case .line:
+                continue
+            }
+        }
+        self.commands = commands.mapValues(VimKeys.shown)
+        self.lines = lines.mapValues(VimKeys.shown)
     }
 
     func of(_ command: VimCommandLine.Command) -> String? {
-        if let vim = command.vim, let keys = map[vim] { return keys }
+        if let vim = command.vim, let keys = commands[vim] { return keys }
+        if let keys = lines[command.name] { return keys }
         return command.menu.flatMap { AddressCommand.menu($0).key }
     }
+
+    func of(_ command: VimCommand) -> String? { commands[command] }
 }
 
 private extension Suggestion {

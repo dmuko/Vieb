@@ -13,6 +13,10 @@ section becomes the notes on the GitHub release. See [FORK.md](FORK.md).
 
 ## Unreleased
 
+### Added
+
+- Vim keys: keys can be mapped to any of Wim's commands, not only Vimium's. A mapping names a command of the command line or a menu's (`map <leader>, settings`, `map <leader>r view.reader`) or writes a whole line as Vim does (`map <leader>g :open github.com<cr>`; without `<cr>` the command line comes up with the line in it). `?` now finds commands: type to search every command by its name, what it does or its keys, Tab goes between the keys and the commands, and Return runs the one picked. Settings › Vim keys › Show all commands opens the same list, and Custom key mappings completes the line you are typing (Tab, ↓ ↑), as `:map` does. `swift test --filter VimMapLineTests`, `python3 Tests/vim_command.py`
+
 ## 1.0.22.3 — 2026-11-29
 
 ### Added
