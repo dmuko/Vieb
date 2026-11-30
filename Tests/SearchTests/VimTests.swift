@@ -57,29 +57,29 @@ final class VimTests: XCTestCase {
 
     func testOneKeyRunsAtOnce() {
         var sequence = VimSequence()
-        XCTAssertEqual(sequence.feed("j"), .run(.scrollDown))
-        XCTAssertEqual(sequence.feed("K"), .run(.nextTab))
-        XCTAssertEqual(sequence.feed("/"), .run(.enterFindMode))
+        XCTAssertEqual(sequence.feed("j"), .run(.command(.scrollDown)))
+        XCTAssertEqual(sequence.feed("K"), .run(.command(.nextTab)))
+        XCTAssertEqual(sequence.feed("/"), .run(.command(.enterFindMode)))
     }
 
     func testTwoKeysWaitForTheSecond() {
         var sequence = VimSequence()
         XCTAssertEqual(sequence.feed("g"), .pending)
         XCTAssertEqual(sequence.typed, "g")
-        XCTAssertEqual(sequence.feed("g"), .run(.scrollToTop))
+        XCTAssertEqual(sequence.feed("g"), .run(.command(.scrollToTop)))
         XCTAssertEqual(sequence.typed, "")
         XCTAssertEqual(sequence.feed("g"), .pending)
-        XCTAssertEqual(sequence.feed("T"), .run(.previousTab))
+        XCTAssertEqual(sequence.feed("T"), .run(.command(.previousTab)))
         XCTAssertEqual(sequence.feed("y"), .pending)
-        XCTAssertEqual(sequence.feed("y"), .run(.copyCurrentUrl))
+        XCTAssertEqual(sequence.feed("y"), .run(.command(.copyCurrentUrl)))
         XCTAssertEqual(sequence.feed("g"), .pending)
-        XCTAssertEqual(sequence.feed("$"), .run(.lastTab))
+        XCTAssertEqual(sequence.feed("$"), .run(.command(.lastTab)))
     }
 
     func testAKeyNoPrefixWantsCountsAlone() {
         var sequence = VimSequence()
         XCTAssertEqual(sequence.feed("g"), .pending)
-        XCTAssertEqual(sequence.feed("j"), .run(.scrollDown), "g then j: the g forgotten, j itself")
+        XCTAssertEqual(sequence.feed("j"), .run(.command(.scrollDown)), "g then j: the g forgotten, j itself")
         XCTAssertEqual(sequence.feed("y"), .pending)
         XCTAssertEqual(sequence.feed("q"), .pass, "y then q: neither is anything")
         XCTAssertEqual(sequence.typed, "")
@@ -92,21 +92,21 @@ final class VimTests: XCTestCase {
         XCTAssertEqual(sequence.feed("<"), .pass, "nothing begins with <")
         XCTAssertEqual(sequence.typed, "")
         for key in ["<", "s", "p", "a", "c", "e", ">"] { _ = sequence.feed(key) }
-        XCTAssertNotEqual(sequence.feed("s"), .run(.spaceMenu))
+        XCTAssertNotEqual(sequence.feed("s"), .run(.command(.spaceMenu)))
         sequence.reset()
         var mapped = VimSequence(map: ["<c-d>": .scrollPageDown, "<space>s": .spaceMenu, "<<": .firstTab])
         var ran: [VimSequence.Outcome] = []
         for key in ["c", "-", "d", ">"] { ran.append(mapped.feed(key)) }
-        XCTAssertFalse(ran.contains(.run(.scrollPageDown)))
-        XCTAssertEqual(mapped.feed("<c-d>"), .run(.scrollPageDown), "⌃D itself")
+        XCTAssertFalse(ran.contains(.run(.command(.scrollPageDown))))
+        XCTAssertEqual(mapped.feed("<c-d>"), .run(.command(.scrollPageDown)), "⌃D itself")
         XCTAssertEqual(mapped.feed("<"), .pending, "< waits for <<")
-        XCTAssertEqual(mapped.feed("<"), .run(.firstTab))
+        XCTAssertEqual(mapped.feed("<"), .run(.command(.firstTab)))
         XCTAssertEqual(mapped.feed("<space>"), .pending)
         XCTAssertTrue(mapped.begins(with: "<space>"))
         XCTAssertEqual(mapped.typed, "<space>", "the badge's keys as written")
-        XCTAssertEqual(mapped.feed("s"), .run(.spaceMenu))
-        XCTAssertEqual(VimKeys.next(after: "<", in: VimCommand.defaults).map(\.keys), [], "nothing follows <")
-        XCTAssertEqual(VimKeys.next(after: "<space>", in: ["<space>s": .spaceMenu, "<c-d>": .scrollPageDown]).map(\.keys), ["s"])
+        XCTAssertEqual(mapped.feed("s"), .run(.command(.spaceMenu)))
+        XCTAssertEqual(VimKeys.next(after: "<", in: VimCommand.defaults.mapValues(VimAction.command)).map(\.keys), [], "nothing follows <")
+        XCTAssertEqual(VimKeys.next(after: "<space>", in: ["<space>s": .command(.spaceMenu), "<c-d>": .command(.scrollPageDown)]).map(\.keys), ["s"])
     }
 
     func testUnmappedKeysPass() {
@@ -117,19 +117,19 @@ final class VimTests: XCTestCase {
 
     func testAMapOfOnesOwn() {
         var sequence = VimSequence(map: ["ö": .previousTab, "ä": .nextTab])
-        XCTAssertEqual(sequence.feed("ä"), .run(.nextTab))
+        XCTAssertEqual(sequence.feed("ä"), .run(.command(.nextTab)))
         XCTAssertEqual(sequence.feed("j"), .pass)
     }
 
     func testJAndKFollowTheTabs() {
         var across = VimSequence(map: VimCommand.defaults(column: false))
-        XCTAssertEqual(across.feed("K"), .run(.nextTab), "a row across the top: K is the tab to the right")
-        XCTAssertEqual(across.feed("J"), .run(.previousTab))
+        XCTAssertEqual(across.feed("K"), .run(.command(.nextTab)), "a row across the top: K is the tab to the right")
+        XCTAssertEqual(across.feed("J"), .run(.command(.previousTab)))
         var column = VimSequence(map: VimCommand.defaults(column: true))
-        XCTAssertEqual(column.feed("J"), .run(.nextTab), "a column: J is the tab below")
-        XCTAssertEqual(column.feed("K"), .run(.previousTab))
+        XCTAssertEqual(column.feed("J"), .run(.command(.nextTab)), "a column: J is the tab below")
+        XCTAssertEqual(column.feed("K"), .run(.command(.previousTab)))
         XCTAssertEqual(column.feed("g"), .pending)
-        XCTAssertEqual(column.feed("t"), .run(.nextTab), "gt is next either way")
+        XCTAssertEqual(column.feed("t"), .run(.command(.nextTab)), "gt is next either way")
     }
 
     // MARK: hints
@@ -170,10 +170,10 @@ final class VimTests: XCTestCase {
 
     func testFAndGiAreTheirs() {
         var sequence = VimSequence()
-        XCTAssertEqual(sequence.feed("f"), .run(.linkHints))
-        XCTAssertEqual(sequence.feed("F"), .run(.linkHintsNewTab))
+        XCTAssertEqual(sequence.feed("f"), .run(.command(.linkHints)))
+        XCTAssertEqual(sequence.feed("F"), .run(.command(.linkHintsNewTab)))
         XCTAssertEqual(sequence.feed("g"), .pending)
-        XCTAssertEqual(sequence.feed("i"), .run(.focusInput))
+        XCTAssertEqual(sequence.feed("i"), .run(.command(.focusInput)))
         XCTAssertEqual(VimCommand.linkHints.rawValue, "LinkHints.activateMode", "Vimium's name")
     }
 
@@ -181,15 +181,15 @@ final class VimTests: XCTestCase {
 
     func testOpeningKeysAreVimiums() {
         var sequence = VimSequence()
-        XCTAssertEqual(sequence.feed("o"), .run(.openField))
-        XCTAssertEqual(sequence.feed("O"), .run(.openFieldNewTab))
-        XCTAssertEqual(sequence.feed("b"), .run(.openBookmarks))
-        XCTAssertEqual(sequence.feed("B"), .run(.openBookmarksNewTab))
-        XCTAssertEqual(sequence.feed("T"), .run(.openTabs))
+        XCTAssertEqual(sequence.feed("o"), .run(.command(.openField)))
+        XCTAssertEqual(sequence.feed("O"), .run(.command(.openFieldNewTab)))
+        XCTAssertEqual(sequence.feed("b"), .run(.command(.openBookmarks)))
+        XCTAssertEqual(sequence.feed("B"), .run(.command(.openBookmarksNewTab)))
+        XCTAssertEqual(sequence.feed("T"), .run(.command(.openTabs)))
         XCTAssertEqual(sequence.feed("g"), .pending)
-        XCTAssertEqual(sequence.feed("e"), .run(.editAddress))
+        XCTAssertEqual(sequence.feed("e"), .run(.command(.editAddress)))
         XCTAssertEqual(sequence.feed("g"), .pending)
-        XCTAssertEqual(sequence.feed("E"), .run(.editAddressNewTab))
+        XCTAssertEqual(sequence.feed("E"), .run(.command(.editAddressNewTab)))
         XCTAssertEqual(VimCommand.openTabs.rawValue, "Vomnibar.activateTabSelection", "Vimium's name")
     }
 
@@ -435,8 +435,8 @@ final class VimTests: XCTestCase {
         XCTAssertEqual(VimCommand.defaults["d"], .scrollPageDown)
         var rows = VimSequence(map: VimCommand.defaults(column: false, rows: true))
         XCTAssertEqual(rows.feed("d"), .pending)
-        XCTAssertEqual(rows.feed("d"), .run(.removeRow))
-        XCTAssertEqual(rows.feed("u"), .run(.scrollPageUp))
+        XCTAssertEqual(rows.feed("d"), .run(.command(.removeRow)))
+        XCTAssertEqual(rows.feed("u"), .run(.command(.scrollPageUp)))
     }
 
     func testAListsRowKeys() {
@@ -515,17 +515,67 @@ final class VimTests: XCTestCase {
         XCTAssertFalse(vim.take(key("\u{1b}", code: 53), typing: false), "a second Escape is Search's as ever")
     }
 
-    func testTheListOfKeysGoesAtAnyKey() {
+    func testTheListOfKeysFindsCommandsAndGoesAtEscape() {
         let browser = browser()
         defer { browser.closeAll() }
         let vim = browser.vim
         XCTAssertTrue(vim.take(key("?", code: 27, flags: .shift, ignoring: "+"), typing: false))
         XCTAssertTrue(vim.helping)
+        XCTAssertFalse(vim.helpCommands, "the keys first")
         XCTAssertTrue(vim.take(key("\u{1b}", code: 53), typing: false))
         XCTAssertFalse(vim.helping)
         _ = vim.take(key("?", code: 27, flags: .shift, ignoring: "+"), typing: false)
-        XCTAssertFalse(vim.take(key("z", code: 6), typing: false), "a key of the page's puts it away and goes on")
+        XCTAssertTrue(vim.take(key("?", code: 27, flags: .shift, ignoring: "+"), typing: false))
+        XCTAssertFalse(vim.helping, "? again with nothing typed puts it away")
+
+        _ = vim.take(key("?", code: 27, flags: .shift, ignoring: "+"), typing: false)
+        XCTAssertTrue(vim.take(key("\t", code: 48), typing: false))
+        XCTAssertTrue(vim.helpCommands, "Tab: the commands")
+        XCTAssertTrue(vim.take(key("\t", code: 48), typing: false))
+        XCTAssertFalse(vim.helpCommands, "and back")
+        for (letter, code) in [("s", UInt16(1)), ("e", 14), ("t", 17), ("t", 17)] {
+            XCTAssertTrue(vim.take(key(letter, code: code), typing: false), "a letter is the finder's")
+        }
+        XCTAssertTrue(vim.helpCommands, "typing finds commands")
+        XCTAssertEqual(vim.helpQuery, "sett")
+        XCTAssertEqual(VimHelp.commandRows(vim.helpQuery, map: vim.map).first?.name, "settings")
+        XCTAssertTrue(vim.take(key("\u{7f}", code: 51), typing: false))
+        XCTAssertEqual(vim.helpQuery, "set")
+        XCTAssertFalse(vim.take(key("x", code: 7, flags: .command), typing: false), "⌘ goes on")
+        XCTAssertFalse(vim.helping, "and puts it away")
+        XCTAssertEqual(vim.helpQuery, "", "forgotten")
+    }
+
+    func testTheListOfCommandsHasEveryKindAndRunsTheOnePicked() {
+        let browser = browser()
+        defer { browser.closeAll() }
+        let vim = browser.vim
+        let all = VimHelp.commandRows("", map: vim.map)
+        XCTAssertEqual(all.first?.section, "Vim keys")
+        XCTAssertTrue(all.contains { $0.name == "settings" && $0.section == "Command line" })
+        XCTAssertTrue(all.contains { $0.name == "view.reader" && $0.section == "Menus" && $0.keys == "⇧⌘R" })
+        XCTAssertTrue(all.contains { $0.name == "removeRow" }, "dd's, a list's")
+        XCTAssertEqual(Set(all.map { $0.name.lowercased() }).count, all.count, "a name once")
+        XCTAssertEqual(all.first { $0.name == "nextTab" }?.keys, "K")
+        XCTAssertEqual(VimHelp.commandRows("gt", map: vim.map).first?.name, "nextTab", "the keys typed find their command")
+        XCTAssertEqual(VimHelp.commandRows("reading", map: vim.map).prefix(2).map(\.name), ["reader", "view.reader"],
+                       "and a word of what it does")
+
+        vim.showCommands()
+        XCTAssertTrue(vim.helping && vim.helpCommands, "Settings › Show all commands")
+        for (letter, code) in [("n", UInt16(45)), ("e", 14), ("x", 7), ("t", 17), ("t", 17)] {
+            _ = vim.take(key(letter, code: code), typing: false)
+        }
+        XCTAssertEqual(VimHelp.commandRows(vim.helpQuery, map: vim.map).first?.name, "nextTab")
+        vim.showCommands()
+        for (letter, code) in [("e", UInt16(14)), ("n", 45), ("t", 17), ("e", 14), ("r", 15), ("i", 34)] {
+            _ = vim.take(key(letter, code: code), typing: false)
+        }
+        XCTAssertEqual(VimHelp.commandRows(vim.helpQuery, map: vim.map).first?.name, "enterInsertMode")
+        XCTAssertFalse(vim.inserting)
+        XCTAssertTrue(vim.take(key("\r", code: 36), typing: false))
         XCTAssertFalse(vim.helping)
+        XCTAssertTrue(vim.inserting, "Return ran the command picked")
     }
 
     func testKeysWithCommandGoOn() {
@@ -635,7 +685,7 @@ final class VimTests: XCTestCase {
             XCTAssertEqual(map["gn"], .nextSpace)
             XCTAssertEqual(map["gp"], .previousSpace)
         }
-        XCTAssertEqual(VimMappings("map <c-l> nextSpace").applied(to: VimCommand.defaults)["<c-l>"], .nextSpace)
+        XCTAssertEqual(VimMappings("map <c-l> nextSpace").applied(to: VimCommand.defaults)["<c-l>"], .command(.nextSpace))
         XCTAssertEqual(VimCommand.nextSpace.group, .tabs)
     }
 
@@ -797,17 +847,17 @@ final class VimTests: XCTestCase {
         map q scrolldown
         """)
         XCTAssertEqual(lines.problems, [])
-        XCTAssertEqual(lines.changes, [.map("<C-D>", .scrollPageDown), .unmap("x"), .map("w", .openField), .map("q", .scrollDown)])
+        XCTAssertEqual(lines.changes, [.map("<C-D>", .command(.scrollPageDown)), .unmap("x"), .map("w", .command(.openField)), .map("q", .command(.scrollDown))])
         let map = lines.applied(to: VimCommand.defaults)
-        XCTAssertEqual(map["<c-d>"], .scrollPageDown, "a name in any case")
+        XCTAssertEqual(map["<c-d>"], .command(.scrollPageDown), "a name in any case")
         XCTAssertNil(map["x"])
-        XCTAssertEqual(map["w"], .openField)
-        XCTAssertEqual(map["j"], .scrollDown, "the rest as they were")
+        XCTAssertEqual(map["w"], .command(.openField))
+        XCTAssertEqual(map["j"], .command(.scrollDown), "the rest as they were")
     }
 
     func testUnmapAllLeavesOnlyWhatComesAfter() {
         let map = VimMappings("unmapAll\nmap j scrollDown").applied(to: VimCommand.defaults)
-        XCTAssertEqual(map, ["j": .scrollDown])
+        XCTAssertEqual(map, ["j": .command(.scrollDown)])
     }
 
     func testWhatIsntUnderstoodIsSaidByLine() {
@@ -822,7 +872,7 @@ final class VimTests: XCTestCase {
         """)
         XCTAssertEqual(lines.problems.map(\.line), [1, 2, 3, 4, 5, 6])
         XCTAssertTrue(lines.problems[3].message.contains("toggleViewSource"))
-        XCTAssertEqual(lines.changes, [.map("<c-d>", .scrollPageDown)], "the line that makes sense still counts")
+        XCTAssertEqual(lines.changes, [.map("<c-d>", .command(.scrollPageDown))], "the line that makes sense still counts")
     }
 
     func testTheKeysTakeTheMappings() {
@@ -835,7 +885,7 @@ final class VimTests: XCTestCase {
         }
         prefs.vimMappings = "unmap j\nmap w createTab\nmap <c-y> showHelp"
         XCTAssertFalse(browser.vim.take(key("j", code: 38), typing: false), "j unmapped is the page's")
-        XCTAssertEqual(browser.vim.map["w"], .createTab)
+        XCTAssertEqual(browser.vim.map["w"], .command(.createTab))
         XCTAssertTrue(browser.vim.take(key("\u{19}", code: 16, flags: .control, ignoring: "y"), typing: false))
         XCTAssertTrue(browser.vim.helping, "⌃Y as mapped")
         browser.vim.helping = false
@@ -849,13 +899,13 @@ final class VimTests: XCTestCase {
         XCTAssertEqual(VimKeys.name(of: key(" ", code: 49)), "<space>")
         var spaced = VimSequence(map: VimMappings("").applied(to: VimCommand.defaults))
         XCTAssertEqual(spaced.feed("<space>"), .pending)
-        XCTAssertEqual(spaced.feed("s"), .run(.spaceMenu))
+        XCTAssertEqual(spaced.feed("s"), .run(.command(.spaceMenu)))
         XCTAssertEqual(spaced.feed("<space>"), .pending)
-        XCTAssertEqual(spaced.feed("<space>"), .run(.visitPreviousTab))
+        XCTAssertEqual(spaced.feed("<space>"), .run(.command(.visitPreviousTab)))
         var comma = VimSequence(map: VimMappings("let mapleader = \",\"").applied(to: VimCommand.defaults))
         XCTAssertEqual(comma.feed("<space>"), .pass, "Space the page's again")
         XCTAssertEqual(comma.feed(","), .pending)
-        XCTAssertEqual(comma.feed("t"), .run(.tabMenu))
+        XCTAssertEqual(comma.feed("t"), .run(.command(.tabMenu)))
         XCTAssertEqual(VimCommand.spaceMenu.group, .tabs)
     }
 
@@ -886,9 +936,9 @@ final class VimTests: XCTestCase {
 
     func testEveryLeaderIsTheLastLetsWhereverItIs() {
         let map = VimMappings("map <leader>x removeTab\nunmap <Leader>t\nlet mapleader = \",\"").applied(to: VimCommand.defaults)
-        XCTAssertEqual(map[",x"], .removeTab)
-        XCTAssertEqual(map[",s"], .spaceMenu, "the defaults' too")
-        XCTAssertEqual(map[",,"], .visitPreviousTab)
+        XCTAssertEqual(map[",x"], .command(.removeTab))
+        XCTAssertEqual(map[",s"], .command(.spaceMenu), "the defaults' too")
+        XCTAssertEqual(map[",,"], .command(.visitPreviousTab))
         XCTAssertNil(map[",t"])
         XCTAssertFalse(map.keys.contains { $0.contains("<leader>") || $0.hasPrefix("<space>") })
         XCTAssertEqual(VimMappings("map <space>j scrollDown").problems, [])

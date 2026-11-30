@@ -34,7 +34,7 @@ t = sv.T()
 # Key codes on a US layout; the field reads the characters, not the code.
 CODES = {"a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12,
          "w": 13, "e": 14, "r": 15, "y": 16, "t": 17, "o": 31, "u": 32, "i": 34, "p": 35, "l": 37, "j": 38,
-         "k": 40, "n": 45, "m": 46, " ": 49, ":": 41, ".": 47, "=": 24, "?": 44}
+         "k": 40, "n": 45, "m": 46, " ": 49, ":": 41, ".": 47, "=": 24, "?": 44, ",": 43, "<": 43, ">": 47}
 TAB, RETURN, ESC, DELETE = (48, "\t"), (36, "\r"), (53, "\x1b"), (51, "\x7f")
 
 
@@ -55,7 +55,7 @@ def press(code, chars, mods=None, settle=0.25):
 
 def type_(text, settle=0.4):
     for ch in text:
-        press(CODES[ch.lower()], ch, ["shift"] if ch.isupper() or ch in ":?" else [], settle=0.08)
+        press(CODES[ch.lower()], ch, ["shift"] if ch.isupper() or ch in ":?<>" else [], settle=0.08)
     time.sleep(settle)
 
 
@@ -185,6 +185,39 @@ try:
     colon(); type_("unmap zz"); key(RETURN, settle=0.6)
     values = sv.cmd({"do": "settings"})["values"]
     t.ok("unmap takes it out", values.get("vim.maps") == "", values.get("vim.maps"))
+
+    # Keys mapped to the command line's own and the menus' (docs/VIM.md 13).
+    colon(); type_("map <leader>, sett")
+    st = field()
+    t.ok("map completes the command line's own after the keys", st["offers"] and st["offers"][0][0] == "map <leader>, settings", st["offers"])
+    key(TAB); key(RETURN, settle=0.6)
+    values = sv.cmd({"do": "settings"})["values"]
+    t.ok("and writes it", values.get("vim.maps") == "map <leader>, settings", values.get("vim.maps"))
+    sv.cmd({"do": "vimkey", "chars": " ", "code": 49}); time.sleep(0.1)
+    sv.cmd({"do": "vimkey", "chars": ",", "code": 43}); time.sleep(0.6)
+    t.ok("␣, opens Settings", sv.cmd({"do": "probe"})["settings"] is True)
+    sv.sp("select", id=a); time.sleep(0.6)
+    sv.cmd({"do": "settings", "set": "vim.maps", "value": "map zo :open<space>\nmap zt :tabnew<cr>"}); time.sleep(0.5)
+    sv.cmd({"do": "vimkey", "chars": "z", "code": 6}); time.sleep(0.1)
+    sv.cmd({"do": "vimkey", "chars": "o", "code": 31}); time.sleep(0.6)
+    st = field()
+    t.ok("a line with no <cr> waits in the command line", st["commanding"] and st["typed"] == "open ", st)
+    key(ESC, settle=0.6)
+    before = sv.cmd({"do": "vimkey", "chars": "z", "code": 6})["tabs"]; time.sleep(0.1)
+    after = sv.cmd({"do": "vimkey", "chars": "t", "code": 17})["tabs"]
+    t.ok("a line with its <cr> runs", after == before + 1, (before, after))
+    key(ESC, settle=0.6)
+    sv.sp("select", id=a); time.sleep(0.6)
+    sv.cmd({"do": "settings", "set": "vim.maps", "value": ""}); time.sleep(0.5)
+
+    # ?'s list of every command: typed to, Return runs the one lit.
+    st = sv.cmd({"do": "vimkey", "chars": "?", "code": 44, "mods": ["shift"], "ignoring": "/"})
+    t.ok("? lists the keys", st["helping"] and not st["helpCommands"], st)
+    for ch, code in [("r", 15), ("e", 14), ("a", 0), ("d", 2)]:
+        st = sv.cmd({"do": "vimkey", "chars": ch, "code": code})
+    t.ok("what is typed finds commands", st["helpCommands"] and st["helpQuery"] == "read" and st["helpRow"] == "reader", st)
+    st = sv.cmd({"do": "vimkey", "chars": "\x1b", "code": 53})
+    t.ok("Escape puts it away", not st["helping"], st)
 
     colon()
     st = field()

@@ -192,6 +192,56 @@ enum VimCommand: String, CaseIterable {
     }
 }
 
+/// What keys run: a Vim key's command, or a line of the command line
+/// (VimCommandLine.swift). A line is mapped by its command's name alone
+/// (map <leader>, settings) or as Vim writes one, the : and all
+/// (map <leader>g :open github.com<cr>): without its <cr>, the command line
+/// comes up with the line in it, for the rest to be typed.
+enum VimAction: Hashable {
+    case command(VimCommand)
+    /// The line without its :, run as Return runs it, or, `run` false,
+    /// put in the command line.
+    case line(String, run: Bool)
+
+    var command: VimCommand? {
+        if case .command(let command) = self { return command }
+        return nil
+    }
+
+    /// Held down, the key runs again: only a Vim key's command can.
+    var repeats: Bool { command?.repeats ?? false }
+
+    /// As a line of the mappings writes it: the command's name, or the
+    /// line as Vim's (:open github.com<cr>), a name alone as itself.
+    var written: String {
+        switch self {
+        case .command(let command):
+            return command.rawValue
+        case .line(let text, let run):
+            if run, !text.contains(where: \.isWhitespace), !text.isEmpty { return text }
+            // Spaces at the end would be lost from the line: as Vim writes them.
+            let trailing = text.reversed().prefix { $0 == " " }.count
+            let shown = text.dropLast(trailing) + String(repeating: "<space>", count: trailing)
+            return ":" + shown + (run ? "<cr>" : "")
+        }
+    }
+
+    /// What it does, in the help's words: the command's title, or the
+    /// line as typed when it says more than its command's name.
+    @MainActor var title: String {
+        switch self {
+        case .command(let command):
+            return command.title
+        case .line(let text, let run):
+            let line = VimCommandLine.read(text)
+            guard run, line.words.isEmpty, let command = VimCommandLine.known(line.name) else {
+                return ":" + text + (run ? "" : "…")
+            }
+            return command.title
+        }
+    }
+}
+
 /// Settings › Vim keys › Custom key mappings: lines as Vimium's own
 /// options take them, so a Vimium configuration can be pasted as it is.
 ///
@@ -202,9 +252,10 @@ enum VimCommand: String, CaseIterable {
 ///     let mapleader = ","
 ///     map <leader>x removeTab
 ///
-/// A command is named as Vimium names it. A key is a run of the characters
-/// it types, ⌃ and a letter written <c-d>, Space <space>, the leader
-/// <leader>; ⌥ and ⌘ aren't Vim's here.
+/// A command is named as Vimium names it, or as the command line does
+/// (settings, view.reader), or written as Vim's line (:open github.com<cr>).
+/// A key is a run of the characters it types, ⌃ and a letter written <c-d>,
+/// Space <space>, the leader <leader>; ⌥ and ⌘ aren't Vim's here.
 struct VimMappings: Equatable {
     struct Problem: Equatable {
         /// From 1, as the field shows its lines.
@@ -214,7 +265,7 @@ struct VimMappings: Equatable {
 
     /// The lines in order: each maps or unmaps over what came before.
     enum Change: Equatable {
-        case map(String, VimCommand)
+        case map(String, VimAction)
         case unmap(String)
         case unmapAll
         /// let mapleader = "…": the key, as a key is written (<space>).
@@ -224,26 +275,39 @@ struct VimMappings: Equatable {
     private(set) var changes: [Change] = []
     private(set) var problems: [Problem] = []
 
-    init(_ text: String) {
+    @MainActor init(_ text: String) {
         for (index, raw) in text.components(separatedBy: .newlines).enumerated() {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.isEmpty || line.hasPrefix("\"") || line.hasPrefix("#") { continue }
             let words = line.split(whereSeparator: \.isWhitespace).map(String.init)
-            if let problem = words[0] == "let" ? readLet(line) : read(words) {
+            if let problem = words[0] == "let" ? readLet(line) : read(words, line: line) {
                 problems.append(Problem(line: index + 1, message: problem))
             }
         }
     }
 
     /// Nil when the line was understood (and is in `changes`).
-    private mutating func read(_ words: [String]) -> String? {
+    @MainActor private mutating func read(_ words: [String], line: String) -> String? {
         switch words[0] {
         case "map":
             guard words.count >= 3 else { return "map needs a key and a command: map <c-d> scrollPageDown" }
-            guard words.count == 3 else { return "Options after a command (count=…) aren't read here" }
             if let problem = VimMappings.check(words[1]) { return problem }
-            guard let command = VimMappings.command(words[2]) else { return "No command \(words[2]) here" }
-            changes.append(.map(words[1], command))
+            // What follows the keys: a line of the command line's, as Vim
+            // writes one, takes the rest of it, spaces and all.
+            let after = line.dropFirst(words[0].count).drop(while: \.isWhitespace)
+                .dropFirst(words[1].count).drop(while: \.isWhitespace)
+            if after.hasPrefix(":") {
+                switch VimMappings.line(String(after)) {
+                case .success(let action): changes.append(.map(words[1], action))
+                case .failure(let problem): return problem.message
+                }
+                return nil
+            }
+            guard words.count == 3 else { return "Options after a command (count=…) aren't read here" }
+            guard let action = VimMappings.action(words[2]) else {
+                return "No command \(words[2]) here: ? lists them, and Tab in :map completes them"
+            }
+            changes.append(.map(words[1], action))
         case "unmap":
             guard words.count == 2 else { return "unmap needs one key: unmap x" }
             if let problem = VimMappings.check(words[1]) { return problem }
@@ -294,6 +358,48 @@ struct VimMappings: Equatable {
         VimCommand(rawValue: name) ?? VimCommand.allCases.first { $0.rawValue.lowercased() == name.lowercased() }
     }
 
+    /// What a command's name maps to: a Vim key's by Vimium's name first,
+    /// so a Vimium configuration means what it did; else one of the
+    /// command line's by its name or a short name (settings, view.reader),
+    /// run as that line.
+    @MainActor static func action(_ name: String) -> VimAction? {
+        if let command = command(name) { return .command(command) }
+        guard let known = VimCommandLine.known(name, begun: false) else { return nil }
+        // One that can't run without what it takes (buffer): the command
+        // line with its name in it, for that to be typed.
+        if known.param != nil, !known.optional { return .line(known.name + " ", run: false) }
+        return .line(known.name, run: true)
+    }
+
+    struct LineProblem: Error, Equatable { let message: String }
+
+    /// A line of the command line's as Vim's mappings write it: its :,
+    /// Space within it as <space> where it would be lost (at the end), and
+    /// <cr> at its end to run it rather than leave it in the field.
+    @MainActor static func line(_ written: String) -> Result<VimAction, LineProblem> {
+        var text = written.hasPrefix(":") ? String(written.dropFirst()) : written
+        text = text.replacingOccurrences(of: "<space>", with: " ", options: .caseInsensitive)
+        var run = false
+        for end in ["<cr>", "<enter>", "<return>"] where text.lowercased().hasSuffix(end) {
+            text = String(text.dropLast(end.count))
+            run = true
+            break
+        }
+        if ["<cr>", "<enter>", "<return>"].contains(where: { text.lowercased().contains($0) }) {
+            return .failure(LineProblem(message: "<cr> ends the line: one line a key"))
+        }
+        text = String(text.drop(while: \.isWhitespace))
+        if run { text = text.trimmingCharacters(in: .whitespaces) }
+        let name = VimCommandLine.read(text).name
+        if name.isEmpty {
+            return run ? .failure(LineProblem(message: "Nothing to run after the :")) : .success(.line("", run: false))
+        }
+        guard VimCommandLine.known(name) != nil else {
+            return .failure(LineProblem(message: "No command \(name) here: ? lists them, and Tab in :map completes them"))
+        }
+        return .success(.line(text, run: run))
+    }
+
     /// The keys split as typed: a character each, or a <…> name whole.
     static func keys(_ written: String) -> [String] {
         var keys: [String] = []
@@ -332,15 +438,15 @@ struct VimMappings: Equatable {
     }
 
     /// `base` with the lines over it, every <leader> the leader.
-    func applied(to base: [String: VimCommand]) -> [String: VimCommand] {
+    func applied(to base: [String: VimCommand]) -> [String: VimAction] {
         let leader = leader
         func key(_ written: String) -> String {
             VimMappings.normal(written).replacingOccurrences(of: "<leader>", with: leader)
         }
-        var map = Dictionary(base.map { (key($0.key), $0.value) }, uniquingKeysWith: { a, _ in a })
+        var map = Dictionary(base.map { (key($0.key), VimAction.command($0.value)) }, uniquingKeysWith: { a, _ in a })
         for change in changes {
             switch change {
-            case .map(let keys, let command): map[key(keys)] = command
+            case .map(let keys, let action): map[key(keys)] = action
             case .unmap(let keys): map[key(keys)] = nil
             case .unmapAll: map = [:]
             case .leader: break
@@ -355,31 +461,36 @@ struct VimMappings: Equatable {
 struct VimSequence {
     enum Outcome: Equatable {
         /// The keys make this command.
-        case run(VimCommand)
+        case run(VimAction)
         /// The start of a longer key (g of gg): waiting for the next.
         case pending
         /// Nothing of Vim's: the key goes on to the page.
         case pass
     }
 
-    var map: [String: VimCommand] {
+    var map: [String: VimAction] {
         didSet { split = VimSequence.split(map) }
     }
     /// The keys typed so far, a key each: <space> one, not seven.
     private(set) var keys: [String] = []
     /// `map` by its keys split the same way, so that < typed is < and not
     /// the start of <space>, and <, c, -, d, > typed one by one isn't <c-d>.
-    private var split: [[String]: VimCommand]
+    private var split: [[String]: VimAction]
 
     /// The keys typed so far as written, for the badge.
     var typed: String { keys.joined() }
 
-    init(map: [String: VimCommand] = VimCommand.defaults) {
+    init(map: [String: VimAction]) {
         self.map = map
         split = VimSequence.split(map)
     }
 
-    private static func split(_ map: [String: VimCommand]) -> [[String]: VimCommand] {
+    /// Vim keys' commands alone, as the defaults are.
+    init(map: [String: VimCommand] = VimCommand.defaults) {
+        self.init(map: map.mapValues(VimAction.command))
+    }
+
+    private static func split(_ map: [String: VimAction]) -> [[String]: VimAction] {
         Dictionary(map.map { (VimMappings.keys($0.key), $0.value) }, uniquingKeysWith: { a, _ in a })
     }
 
@@ -414,7 +525,21 @@ final class VimKeys: ObservableObject {
     /// another tab is in the usual keys, and coming back finds it as left.
     @Published private(set) var insertTab: Tab.ID?
     /// The list of keys (?) is up.
-    @Published var helping = false
+    @Published var helping = false {
+        didSet {
+            guard !helping else { return }
+            helpCommands = false
+            helpQuery = ""
+            helpPicked = 0
+        }
+    }
+    /// The list shows every command keys can be mapped to rather than the
+    /// keys: Tab, a letter typed, or Settings › Show all commands.
+    @Published var helpCommands = false
+    /// What is typed over the list, finding commands by name, words or keys.
+    @Published var helpQuery = ""
+    /// The row of those found that Return runs.
+    @Published var helpPicked = 0
     /// Hints are up on a page (f, F): the letters picking one.
     @Published private(set) var hinting: Hinting?
     /// The leader's menu is up (<leader>s, <leader>t): its letters pick.
@@ -471,7 +596,7 @@ final class VimKeys: ObservableObject {
     private var built = false
 
     /// The keys as they are now, for the list of keys.
-    var map: [String: VimCommand] {
+    var map: [String: VimAction] {
         guard let browser else { return sequence.map }
         let made = (written: browser.prefs.vimMappings, column: browser.prefs.sidebar, rows: list?.remove != nil)
         // Read again only when what it is made of has changed: the list of
@@ -483,7 +608,7 @@ final class VimKeys: ObservableObject {
         madeMap = (made.written, made.column, made.rows, map)
         return map
     }
-    private var madeMap: (written: String, column: Bool, rows: Bool, map: [String: VimCommand])?
+    private var madeMap: (written: String, column: Bool, rows: Bool, map: [String: VimAction])?
     private var expiry: DispatchWorkItem?
     private var nextKeys: DispatchWorkItem?
     /// Search's own pages with rows to walk, each saying its tab.
@@ -510,7 +635,7 @@ final class VimKeys: ObservableObject {
     private var peekedForTabs = false
     /// The key that ended the last longer key (the n of gn) and what it
     /// ran: held down, its repeats are that command's, not the key's alone.
-    private var held: (code: UInt16, command: VimCommand)?
+    private var held: (code: UInt16, action: VimAction)?
     /// A space coming in while the tab list has the keys (relight).
     private var arrivals: AnyCancellable?
     /// The tab in front changing, for <leader><leader>.
@@ -644,10 +769,7 @@ final class VimKeys: ObservableObject {
             }
         }
 
-        if helping {
-            helping = false
-            return name == "<esc>" || name == "?" || name == "q"
-        }
+        if helping { return helpKey(event, name: name, in: browser) }
         // The leader's menu: before the field's keys, since a space come in
         // may put the caret in its new tab's field.
         if menu != nil, let taken = menuKey(event, name: name, in: browser) { return taken }
@@ -691,7 +813,7 @@ final class VimKeys: ObservableObject {
         // The n of gn held down: gn again if it repeats (gt does), else
         // nothing, never n alone (the next match).
         if event.isARepeat, let held, held.code == event.keyCode {
-            if held.command.repeats { run(held.command, in: browser, repeating: true) }
+            if held.action.repeats { run(held.action, in: browser, repeating: true) }
             return true
         }
         let longer = !sequence.typed.isEmpty
@@ -710,13 +832,93 @@ final class VimKeys: ObservableObject {
                 expire()
             }
             return true
-        case .run(let command):
+        case .run(let action):
             clear()
-            if event.isARepeat, !command.repeats { return true }
-            if longer, !event.isARepeat { held = (event.keyCode, command) }
-            run(command, in: browser, repeating: event.isARepeat)
+            if event.isARepeat, !action.repeats { return true }
+            if longer, !event.isARepeat { held = (event.keyCode, action) }
+            run(action, in: browser, repeating: event.isARepeat)
             return true
         }
+    }
+
+    /// Every command, as Settings › Vim keys › Show all commands lists
+    /// them: the list of keys at its commands.
+    func showCommands() {
+        helping = true
+        helpCommands = true
+        helpQuery = ""
+        helpPicked = 0
+    }
+
+    /// The list of keys and commands (?) has every key while it is up:
+    /// what is typed finds commands, ↓ and ↑ (⌃J and ⌃K) pick one and
+    /// Return runs it, Tab goes between the keys and the commands, and
+    /// Escape, or ? with nothing typed, puts it away. A key with ⌘ puts it
+    /// away and goes on.
+    private func helpKey(_ event: NSEvent, name: String?, in browser: Browser) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if flags.contains(.command) {
+            helping = false
+            return false
+        }
+        let rows = helpCommands ? VimHelp.commandRows(helpQuery, map: map) : []
+        func pick(_ step: Int) {
+            guard helpCommands, !rows.isEmpty else { return }
+            helpPicked = (helpPicked + step + rows.count) % rows.count
+        }
+        if let name, let step = VimCommand.listSteps[name] {
+            pick(step)
+            return true
+        }
+        switch event.keyCode {
+        case 53:
+            helping = false
+            return true
+        case 48:
+            helpCommands.toggle()
+            helpPicked = 0
+            return true
+        case 125:
+            pick(1)
+            return true
+        case 126:
+            pick(-1)
+            return true
+        case 36, 76:
+            let row = rows.indices.contains(helpPicked) ? rows[helpPicked] : nil
+            helping = false
+            if let row { run(row) }
+            return true
+        case 51:
+            if !helpQuery.isEmpty {
+                helpQuery.removeLast()
+                helpPicked = 0
+            }
+            return true
+        default:
+            break
+        }
+        if name == "?", helpQuery.isEmpty {
+            helping = false
+            return true
+        }
+        guard !flags.contains(.control), let typed = event.characters, typed.count == 1,
+              let scalar = typed.unicodeScalars.first, scalar.value >= 0x20, scalar.value != 0x7F,
+              !(0xF700...0xF8FF).contains(scalar.value)
+        else { return true }
+        helpQuery += typed
+        helpCommands = true
+        helpPicked = 0
+        return true
+    }
+
+    /// A row of the list of commands, run as keys mapped to its name would
+    /// run it: one that takes what it can't do without (buffer) in the
+    /// command line, for that to be typed.
+    func run(_ row: VimHelp.Row) {
+        guard let browser, let action = VimMappings.action(row.name) else { return }
+        helping = false
+        run(action, in: browser, repeating: false)
     }
 
     /// Escape with the caret in a box on the page: the box lets it go and
@@ -781,6 +983,28 @@ final class VimKeys: ObservableObject {
     func perform(_ command: VimCommand) {
         guard let browser else { return }
         run(command, in: browser, repeating: false)
+    }
+
+    private func run(_ action: VimAction, in browser: Browser, repeating: Bool) {
+        switch action {
+        case .command(let command): run(command, in: browser, repeating: repeating)
+        case .line(let text, let run): runLine(text, run: run, in: browser)
+        }
+    }
+
+    /// A line of the command line's mapped to keys: run as Return runs it,
+    /// what is wrong said as the line would say it, or, with no <cr>, put
+    /// in the command line for the rest to be typed.
+    private func runLine(_ text: String, run: Bool, in browser: Browser) {
+        if tabCursor.id != nil { leaveTabs() }
+        guard run else { return browser.openCommandLine(with: text) }
+        switch VimCommandLine.prepare(text, in: browser) {
+        case .success(let go):
+            go()
+        case .failure(let problem):
+            if problem.refused { NSSound.beep() }
+            browser.announce(problem.message)
+        }
     }
 
     private func run(_ command: VimCommand, in browser: Browser, repeating: Bool) {
@@ -1509,7 +1733,7 @@ struct VimLayer: View {
             // Above the cover: Settings › Vim keys › Show can bring it up
             // while a leader's panel is.
             if vim.helping {
-                VimHelp(map: vim.map) { vim.helping = false }
+                VimHelp(vim: vim, map: vim.map) { vim.helping = false }
                     .transition(.opacity)
             }
             if let words = badge {
@@ -1547,21 +1771,92 @@ struct VimLayer: View {
     }
 }
 
-/// Every key, by what it is for (?). Any key puts it away.
+/// Every key, by what it is for (?), and every command keys can be mapped
+/// to, found by typing: what each is called in a line of the mappings,
+/// what it does and its keys. Tab goes between the two, Return runs the
+/// command picked, Escape puts it away.
 struct VimHelp: View {
-    let map: [String: VimCommand]
+    @ObservedObject var vim: VimKeys
+    let map: [String: VimAction]
     let close: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Vim keys").font(.headline)
-                Spacer()
-                Text("Esc to close").font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 12) {
+            header
+            finder
+            if vim.helpCommands {
+                commands
+            } else {
+                keys
             }
-            // Groups with a key in them (unmapAll can leave none), side by
-            // side while the window has room, else in rows of fewer.
-            let groups = VimCommand.Group.allCases.map { ($0, rows($0)) }.filter { !$0.1.isEmpty }
+        }
+        .padding(20)
+        .frame(maxWidth: vim.helpCommands ? 640 : nil)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.separator, lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.18), radius: 18, y: 6)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: close)
+    }
+
+    private var header: some View {
+        HStack(spacing: 6) {
+            Text("Vim keys").font(.headline).padding(.trailing, 6)
+            choice("Keys", on: !vim.helpCommands) { vim.helpCommands = false }
+            choice("Commands", on: vim.helpCommands) { vim.helpCommands = true }
+            Spacer(minLength: 16)
+            Text("Tab to switch · Esc to close").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func choice(_ title: String, on: Bool, _ pick: @escaping () -> Void) -> some View {
+        Text(title)
+            .font(.system(size: 12, weight: on ? .semibold : .regular))
+            .foregroundStyle(on ? Palette.ink : Palette.muted)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background {
+                if on { Capsule().fill(Palette.wash) }
+            }
+            .contentShape(Capsule())
+            .onTapGesture {
+                pick()
+                vim.helpPicked = 0
+            }
+    }
+
+    /// What is typed, as a field would show it: the keys are Vim's own,
+    /// read in VimKeys.helpKey, so there is no field to give the caret to.
+    private var finder: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(.secondary)
+            if vim.helpQuery.isEmpty {
+                Text("Type to find a command").font(.system(size: 12)).foregroundStyle(.secondary)
+            } else {
+                Text(vim.helpQuery.replacingOccurrences(of: " ", with: "␣"))
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(Palette.ink)
+                Rectangle().fill(Color.accentColor).frame(width: 1.5, height: 14)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(Palette.wash, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+    }
+
+    // MARK: the keys
+
+    private var keys: some View {
+        // Groups with a key in them (unmapAll can leave none), side by
+        // side while the window has room, else in rows of fewer.
+        // Keys mapped to lines go with Other, rather than a group of their
+        // own that would be a row of the grid more, past the window's foot.
+        let groups = VimCommand.Group.allCases.map { ($0.rawValue, rows($0) + ($0 == .other ? lines : [])) }
+            .filter { !$0.1.isEmpty }
+        return VStack(alignment: .leading, spacing: 14) {
             ViewThatFits(in: .horizontal) {
                 ForEach([groups.count, 3, 2, 1].filter { $0 <= groups.count && $0 > 0 }, id: \.self) { across in
                     Grid(alignment: .topLeading, horizontalSpacing: 28, verticalSpacing: 16) {
@@ -1579,37 +1874,152 @@ struct VimHelp: View {
                 Text("No keys are mapped").font(.system(size: 12)).foregroundStyle(.secondary)
             }
         }
-        .padding(20)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.separator, lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.18), radius: 18, y: 6)
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .onTapGesture(perform: close)
     }
 
-    private struct Row { let keys: String; let command: VimCommand }
+    private struct KeyRow { let keys: String; let title: String }
 
-    private func column(_ group: VimCommand.Group, _ rows: [Row]) -> some View {
+    private func column(_ title: String, _ rows: [KeyRow]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(group.rawValue).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-            ForEach(rows, id: \.command) { row in
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            ForEach(rows, id: \.keys) { row in
                 HStack(spacing: 10) {
                     Text(row.keys)
                         .font(.system(size: 12, weight: .medium, design: .monospaced))
                         .frame(minWidth: 44, alignment: .leading)
-                    Text(row.command.title).font(.system(size: 12)).fixedSize()
+                    Text(row.title).font(.system(size: 12)).fixedSize()
                 }
             }
         }
     }
 
     /// A command's keys together (K, gt), in the order Vimium lists them.
-    private func rows(_ group: VimCommand.Group) -> [Row] {
+    private func rows(_ group: VimCommand.Group) -> [KeyRow] {
         VimCommand.allCases.filter { $0.group == group }.compactMap { command in
-            let keys = map.filter { $0.value == command }.keys.sorted { ($0.count, $0) < ($1.count, $1) }
-            return keys.isEmpty ? nil : Row(keys: keys.map(VimKeys.shown).joined(separator: " "), command: command)
+            let keys = map.filter { $0.value == .command(command) }.keys.sorted { ($0.count, $0) < ($1.count, $1) }
+            return keys.isEmpty ? nil : KeyRow(keys: keys.map(VimKeys.shown).joined(separator: " "), title: command.title)
+        }
+    }
+
+    /// Keys mapped to a line of the command line's (map ␣, settings).
+    private var lines: [KeyRow] {
+        map.compactMap { keys, action -> KeyRow? in
+            guard case .line = action else { return nil }
+            return KeyRow(keys: VimKeys.shown(keys), title: action.title)
+        }
+        .sorted { ($0.keys.count, $0.keys) < ($1.keys.count, $1.keys) }
+    }
+
+    // MARK: the commands
+
+    /// A command keys can be mapped to: its name as a line of the mappings
+    /// writes it, what it does, its keys now.
+    struct Row: Equatable, Identifiable {
+        let name: String
+        let title: String
+        let keys: String?
+        let symbol: String
+        var id: String { name }
+
+        /// Vim keys' commands, the command line's own, the menus'.
+        var section: String {
+            switch symbol {
+            case "keyboard": "Vim keys"
+            case "menubar.rectangle": "Menus"
+            default: "Command line"
+            }
+        }
+    }
+
+    /// Every command for what is typed, best first: the one the keys typed
+    /// run (gt), then by name and the words of what it does
+    /// (VimCommandLine.ranked). All of them, Vim keys' first, for nothing.
+    @MainActor static func commandRows(_ query: String, map: [String: VimAction]) -> [Row] {
+        let shown = VimKeysShown(map)
+        var rows = VimCommandLine.ranked(query, among: VimMapLine.targets).map { command in
+            Row(name: command.name, title: command.title, keys: shown.of(command), symbol: VimMapLine.symbol(of: command))
+        }
+        let keys = VimMappings.normal(query.replacingOccurrences(of: " ", with: "<space>"))
+        if !query.isEmpty, let action = map[keys] {
+            let name: String? = switch action {
+            case .command(let command): command.rawValue
+            case .line(let text, _): VimCommandLine.known(VimCommandLine.read(text).name)?.name
+            }
+            let target = name.flatMap { name in VimMapLine.targets.first { $0.name == name } }
+            if let target {
+                rows.removeAll { $0.name == target.name }
+                rows.insert(Row(name: target.name, title: target.title, keys: VimKeys.shown(keys),
+                                symbol: VimMapLine.symbol(of: target)), at: 0)
+            }
+        }
+        return rows
+    }
+
+    private var commands: some View {
+        let rows = VimHelp.commandRows(vim.helpQuery, map: map)
+        let picked = rows.indices.contains(vim.helpPicked) ? rows[vim.helpPicked].id : nil
+        return VStack(alignment: .leading, spacing: 8) {
+            if rows.isEmpty {
+                Text("No command matches \(vim.helpQuery)").font(.system(size: 12)).foregroundStyle(.secondary)
+            }
+            ScrollViewReader { reader in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 1) {
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                            // The sections' names while nothing is typed;
+                            // what is found is in one list, best first.
+                            if vim.helpQuery.isEmpty, index == 0 || rows[index - 1].section != row.section {
+                                Text(row.section)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.top, index == 0 ? 0 : 10)
+                                    .padding(.bottom, 3)
+                            }
+                            line(row, picked: row.id == picked)
+                                .id(row.id)
+                                .contentShape(Rectangle())
+                                .onTapGesture { vim.run(row) }
+                        }
+                    }
+                }
+                .frame(maxHeight: 380)
+                .onChange(of: picked) { _, now in
+                    if let now { reader.scrollTo(now) }
+                }
+            }
+            Text("Return runs it. Map keys to it by its name: map <keys> \(picked ?? "name"), in Settings › Vim keys or with :map")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func line(_ row: Row, picked: Bool) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: row.symbol)
+                .font(.system(size: 10.5))
+                .foregroundStyle(.secondary)
+                .frame(width: 16)
+            Text(row.name)
+                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                .frame(width: 250, alignment: .leading)
+            Text(row.title)
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            if let keys = row.keys {
+                Text(keys)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .background {
+            if picked {
+                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.wash)
+            }
         }
     }
 }
@@ -1634,48 +2044,6 @@ struct VimHintField: View {
             .background(Palette.wash, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             .onSubmit { if text.isEmpty { text = Preferences.vimHintDefault } }
             .onVimPress { focused = true }
-    }
-}
-
-/// Settings › Vim keys › Custom key mappings: the lines, monospaced, and
-/// under them what was not understood, by line. Read as typed: a line
-/// counts as soon as it makes sense.
-struct VimMappingsField: View {
-    @Binding var text: String
-    var focused: FocusState<Bool>.Binding
-
-    var body: some View {
-        let problems = VimMappings(text).problems
-        VStack(alignment: .leading, spacing: 6) {
-            TextEditor(text: $text)
-                .font(.system(size: 12, design: .monospaced))
-                .foregroundStyle(Palette.ink)
-                .scrollContentBackground(.hidden)
-                .autocorrectionDisabled()
-                .focused(focused)
-                // Escape lets the lines go, and the keys are Vim's again.
-                .onExitCommand { focused.wrappedValue = false }
-                .padding(6)
-                .frame(height: 112)
-                .background(Palette.wash, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(alignment: .topLeading) {
-                    if text.isEmpty {
-                        Text("\" as Vimium's\nmap <c-d> scrollPageDown\nunmap x\nlet mapleader = \",\"")
-                            .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(Palette.muted)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 6)
-                            .allowsHitTesting(false)
-                    }
-                }
-            ForEach(problems, id: \.line) { problem in
-                Text("Line \(problem.line): \(problem.message)")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(Palette.unsafe)
-            }
-        }
-        .padding(.trailing, 16)
-        .padding(.bottom, 12)
     }
 }
 

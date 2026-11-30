@@ -9071,6 +9071,15 @@ final class Browser: NSObject, ObservableObject {
         enterCommandLine(on: id, with: "")
     }
 
+    /// Keys mapped to a line with no <cr> (map <leader>o :open ): the
+    /// command line with the line in it, the caret after it.
+    func openCommandLine(with words: String) {
+        openCommandLine()
+        guard commanding, !words.isEmpty else { return }
+        enterCommandLine(with: words)
+        caretAtEnd = true
+    }
+
     /// A : typed first in the field (⌘T's, ⌘L's, a blank tab's): the rest
     /// of the line is the command's. ⌘T's floating field becomes ⌘L's,
     /// since a command acts on the page in front, not on a tab to be.

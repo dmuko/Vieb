@@ -69,8 +69,9 @@ struct SettingsPanel: View {
     // two rows rather than the whole page.
     @State private var vim = VimList()
     /// The caret in Vim keys' mappings, from the row's Edit (Return there
-    /// with Vim keys).
-    @FocusState private var mapping: Bool
+    /// with Vim keys). Not a FocusState: the field is AppKit's text view
+    /// (VimMapField.swift), which says itself when it has the caret.
+    @State private var mapping = false
 
     enum Page: String, CaseIterable, Identifiable {
         case general, appearance, themes, tabs, browsing, spaces, passwords, privacy, ai, extensions, keyboard, about
@@ -1320,6 +1321,7 @@ struct SettingsPanel: View {
         case "vim.hints": VimHintField(text: $prefs.vimHintCharacters)
         case "vim.maps": Pill("Edit") { mapping = true }
         case "vim.help": Pill("Show") { browser.vim.helping = true }
+        case "vim.commands": Pill("Show") { browser.vim.showCommands() }
         case "autoscroll": Switch(on: $prefs.autoScroll)
         case "wheel.smooth": Switch(on: $prefs.wheelGlides)
         case "launcher.on": Switch(on: $prefs.launcher)
@@ -1354,7 +1356,7 @@ struct SettingsPanel: View {
         case "search.shift":
             if prefs.shiftEngine == .custom { templateField($prefs.shiftCustom) }
         case "vim.maps":
-            if prefs.vimKeys { VimMappingsField(text: $prefs.vimMappings, focused: $mapping).under() }
+            if prefs.vimKeys { VimMappingsField(text: $prefs.vimMappings, focused: $mapping, browser: browser).under() }
         case "search.keywords":
             keywordEditor
             // What ⌘T opens to, and the way back after an extension took

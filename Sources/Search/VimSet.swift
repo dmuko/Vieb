@@ -294,6 +294,7 @@ enum VimSet {
         "vim.hints": .text(\.vimHintCharacters),
         "vim.maps": .settingsOnly("Mappings are lines, written in their own field"),
         "vim.help": .settingsOnly("A button: :help shows the keys"),
+        "vim.commands": .settingsOnly("A button: ? lists the commands too, Tab to them"),
         "launcher.on": .toggle(\.launcher),
         "launcher.key": .settingsOnly("The key is pressed into its box"),
         "launcher.little": .toggle(\.launcherLittle),

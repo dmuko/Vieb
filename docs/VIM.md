@@ -281,6 +281,7 @@ Settings › Keyboard & Mouse, uusi ryhmä **Vim keys**:
   unmap x
   ```
 - **Show all keys** – avaa `?`-ohjeen
+- **Show all commands** – avaa `?`-ohjeen komentolistan (kohta 13.2)
 
 Kartoitukset (`VimMappings`, `Preferences.vimMappings`, avain `vim.maps`)
 luetaan kirjoitettaessa. `let mapleader = ","` vaihtaa leaderin (kohta 11.7): jokainen rivi muuttaa edellisten päälle
@@ -1044,3 +1045,151 @@ muuttaa siellä, ja Vimium-konfiguraation voi edelleen liittää sellaisenaan.
   `:`-näppäimen, ja komentoriville pääsisi enää kentän `:`-merkillä.
 - Koodi on `VimMapLine.swift`issä. Testit ovat `VimMapLineTests`issä ja
   `Tests/vim_command.py`:ssä.
+
+## 13. Kartoitusten kohteet, komentolista ja täydennys (vaihe 14)
+
+Tila: **toteutettu** · 2026-11-30 · haara `vim-map-targets` ·
+haastattelun päätökset kohdassa 13.5
+
+Kartoitukset tunsivat vain Vimiumin nimet, joten esimerkiksi Asetuksia ei
+voinut avata näppäimellä (`map <leader>, settings` oli virhe), eikä
+komentojen nimiä löytänyt muualta kuin Vimiumin ohjeista. Nyt:
+
+```
+map <leader>, settings                 komentorivin oma komento nimellä
+map <leader>r view.reader              valikkokomento tunnisteellaan
+map <leader>g :open github.com<cr>     kokonainen komentorivin rivi
+map <leader>o :open<space>             rivi ilman <cr>:ää: komentorivi aukeaa
+```
+
+### 13.1 Kohteet
+
+Kartoituksen kohde (`VimAction`) on joko Vim-näppäimen komento
+(`.command(VimCommand)`) tai komentorivin rivi (`.line(text, run:)`).
+Kartat ovat nyt `[String: VimAction]` (`VimMappings.applied`,
+`VimSequence`, `VimKeys.map`).
+
+| Rivi | Kohde | Mitä tekee |
+|---|---|---|
+| `map x reload` | Vimiumin nimi ensin | `.command(.reload)`, kuten ennen |
+| `map x settings`, `map x q` | komentorivin oma nimi tai lyhenne | `.line("settings", run: true)`: ajetaan kuten Return komentorivillä |
+| `map x view.reader` | valikkokomennon tunniste | sama |
+| `map x buffer` | komento, jonka parametri on pakollinen | `.line("buffer ", run: false)`: komentorivi aukeaa nimen kanssa |
+| `map x :open github.com<cr>` | Vimin rivi | ajetaan kuten Return; `<cr>`, `<enter>` tai `<return>` lopussa |
+| `map x :open<space>` | rivi ilman `<cr>`:ää | komentorivi aukeaa rivin kanssa, kursori lopussa |
+| `map x :` | tyhjä rivi | tyhjä komentorivi |
+
+- Nimi etsitään ensin Vimiumin nimistä, jotta Vimium-konfiguraatio
+  tarkoittaa samaa kuin ennen, sitten komentorivin komennoista nimen tai
+  lyhenteen mukaan (`VimCommandLine.known`), mistä tahansa kirjainkoosta.
+  Nimeä ei täydennetä alusta (`map x sett` on virhe), Vimin rivissä
+  täydennetään kuten komentorivillä (`:tabc<cr>`).
+- `:`-rivissä `<space>` on välilyönti. Rivin lopun välilyönnit katoaisivat
+  kentässä, joten ne kirjoitetaan `<space>`-muodossa (`VimAction.written`).
+  Rivin keskellä oleva `<cr>` on virhe: yksi rivi näppäintä kohden.
+- Rivin komento tarkistetaan kirjoitettaessa ("No command foo here"), mutta
+  parametrit vasta ajettaessa (`VimCommandLine.prepare`), koska esim. space
+  voi kadota. Ajon virhe näkyy ilmoituksena (`browser.announce`) ja
+  piippauksena kuten komentorivillä.
+- Rivit eivät toistu pidettyinä, eivätkä ne mene komentorivin historiaan.
+- Komentorivin `:map x` näyttää kohteen kirjoitusasussaan
+  (`x  :open github.com<cr>  :open github.com`) ja `?`-ohjeen näppäinlista
+  ryhmässä **Other** (oma ryhmä veisi ruudukon ikkunan alareunan yli). Which-key (`␣`) näyttää rivien otsikot.
+
+### 13.2 Komentolista `?`-ohjeessa
+
+`?`-ohjeessa on nyt kaksi näkymää, **Keys** (entinen lista) ja
+**Commands**, ja hakurivi. Näppäimet luetaan `VimKeys.helpKey`issä kuten
+valikoiden ja vihjeiden: tekstikenttää ei ole, joten fokus ei siirry minnekään.
+
+| Näppäin | Toiminto |
+|---|---|
+| kirjain, numero, välilyönti | hakuun; näkymä vaihtuu komentoihin |
+| ⌫ | poistaa hausta merkin |
+| Tab | Keys ↔ Commands |
+| ↓ ↑, ⌃J ⌃K, ⌃N ⌃P | korostettu rivi |
+| Return | ajaa korostetun komennon (kuten `map x nimi` ajaisi) |
+| `?` tyhjällä haulla, Esc | sulkee |
+| ⌘-yhdistelmä | sulkee ja menee eteenpäin |
+
+- Lista on `VimHelp.commandRows`: kaikki kohteet (`VimMapLine.targets`)
+  järjestyksessä Vim-näppäinten komennot, komentorivin omat ja
+  valikkokomennot, ilman hakua osioittain. Rivillä on kartoitukseen
+  kirjoitettava nimi, otsikko ja nykyinen näppäin (Vim-näppäin, rivin
+  kartoitus tai valikon näppäin, `VimKeysShown`).
+- Haku järjestää kuten komentorivi (`VimCommandLine.ranked`: nimen alku,
+  otsikon sanat, kirjainjärjestys). Jos haku on kartoitettu näppäin (`gt`),
+  sen komento on ensimmäisenä.
+- Alareunassa lukee, miten korostettu kartoitetaan: `map <keys> settings`.
+- **Asetuksissa** on uusi rivi Settings › Vim keys › **Show all commands**
+  (`vim.commands`), joka avaa ohjeen suoraan komentoihin
+  (`VimKeys.showCommands`). `:set`-taulukossa se on `.settingsOnly`.
+- Muutos aiempaan: ohje ei enää sulkeudu mihin tahansa näppäimeen, koska
+  kirjaimet menevät hakuun. Esc ja `?` sulkevat.
+
+### 13.3 Täydennys kartoituskentässä
+
+Settings › Vim keys › Custom key mappings on nyt AppKitin `NSTextView`
+(`VimMapField.swift`), koska SwiftUI:n `TextEditor` ei kerro kursorin
+paikkaa macOS 14:ssä eikä anna Tabia ja nuolia. Kentän alle tulee lista
+kursorin rivin jatkoista (`VimMapLine.complete`):
+
+| Kursori | Lista |
+|---|---|
+| rivin ensimmäisessä sanassa | `map`, `unmap`, `unmapAll`, `let mapleader = ","` |
+| `map`in näppäinten jälkeen | kaikki kohteet nimellä tai otsikon sanoilla, `:`-alkuisena rivit (`:tabnext<cr>`, `:tabnew `) |
+| `unmap`in näppäimissä | kartoitetut näppäimet (myös kentän omat rivit) |
+| muualla tai sana jo valmis | ei listaa |
+
+- Tab ottaa korostetun tai ensimmäisen rivin, ↓ ↑ (⌃N ⌃P) korostavat,
+  Return ottaa korostetun, ja ilman korostusta se aloittaa uuden rivin.
+  Esc piilottaa listan, toinen Esc vapauttaa kentän, jolloin näppäimet
+  ovat taas Vimin. Klikkaus ottaa rivin.
+- Kentästä on otettu pois macOS:n korvaukset (älylainausmerkit,
+  viivat, oikoluku), koska `"` aloittaa kommentin ja `let mapleader = ","`
+  vaatii suorat lainausmerkit.
+- Settingsin `mapping` on nyt `@State`, ei `FocusState`: kenttä kertoo
+  itse, milloin kursori on siinä, ja Edit (tai Return rivillä) vie sen sinne.
+- `:map`in täydennys komentorivillä käyttää samaa listaa
+  (`VimMapLine.rows`), joten sielläkin löytyvät kaikki kohteet.
+
+### 13.4 Muutokset
+
+- **`Vim.swift`**: `VimAction` (`written`, `title`, `repeats`),
+  `VimMappings` (`action`, `line`, `@MainActor init`), kartat
+  `VimAction`eiksi, `VimKeys.runLine`, `helpKey`, `showCommands`,
+  `run(_ row:)`, `VimHelp` (Keys/Commands, haku, `commandRows`).
+- **`VimMapLine.swift`**: `targets`, `rows`, `symbol`, `target`,
+  kentän täydennys `complete`.
+- **`VimMapField.swift`** (uusi): `VimMappingsField`, `VimMappingsEditor`,
+  `VimMapCompleter`.
+- **`VimCommandLine.swift`**: `known`, `ranked`, `VimKeysShown` näkyväksi
+  ja rivien näppäimet.
+- **`VimMenu.swift`**: which-key `VimAction`eilla.
+- **`Browser.swift`**: `openCommandLine(with:)`.
+- **`Settings.swift`**, **`SettingsIndex.swift`**, **`VimSet.swift`**:
+  `vim.commands`, kartoitusrivin ohjeteksti, `mapping` `@State`ksi.
+- **`Bench.swift`**: `vimkey` kertoo `helpCommands`, `helpQuery`, `helpRow`.
+
+### 13.5 Haastattelun päätökset
+
+| Kysymys | Päätös |
+|---|---|
+| Leader komentorivin `:map`issa | Toimi jo; kyse oli kohteesta, jota ei hyväksytty |
+| Syntaksi natiiveille komennoille | Molemmat: nimi suoraan (`map <leader>, settings`) ja Vimin rivi (`:open github.com<cr>`, ilman `<cr>`:ää komentoriville) |
+| Komentolista | `?`-ohjeeseen haku ja kaikki komennot; Asetuksiin rivi Show all commands samaan listaan |
+| Täydennys kartoituskenttään | Kyllä, lista kentän alle kuten komentorivillä |
+
+### 13.6 Testit
+
+- **VimMapLineTests**: nimet ja rivit (`settings`, `View.Reader`, `q`,
+  `buffer`, `:open …<CR>`, `:open<space>`, `:`, `:tabc<cr>`), virheet,
+  `written` lukee takaisin samaksi, näppäimet ajavat rivin (Settings auki,
+  komentorivi rivin kanssa, `:tabnew<cr>`), `:map`in täydennys, kentän
+  täydennys (`complete`).
+- **VimTests**: `?`-ohjeen näppäimet (Tab, haku, ⌫, ⌘), komentolistan
+  osiot, näppäinhaku (`gt`), Return ajaa korostetun.
+- **vim_command.py** (bench): `:map <leader>, sett` → Tab → Return
+  kirjoittaa rivin ja `␣,` avaa Asetukset, `:open<space>` jää
+  komentoriville, `:tabnew<cr>` ajaa, `?` + `read` löytää `reader`in.
+
