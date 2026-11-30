@@ -207,6 +207,42 @@ try:
     moved = key("z")
     t.ok("the box a hinted link is in scrolled ends them", moved["hints"] == "" and moved["taken"] is False, moved)
     sv.ev(a, "document.getElementById('pane').remove(); true")
+    # A box that only grows a scroll after f, its link moved by it.
+    sv.ev(a, "document.body.insertAdjacentHTML('beforeend', \"<div id=grow style='overflow:auto;height:40px'>"
+             "<a href='#g'>g</a></div>\"); true"); time.sleep(0.2)
+    key("f")
+    sv.ev(a, "const g = document.getElementById('grow'); "
+             "g.insertAdjacentHTML('beforeend', \"<div style='height:400px'></div>\"); g.scrollTop = 30; true")
+    time.sleep(0.5)
+    grown = key("z")
+    t.ok("a box scrolling only after f still ends them", grown["hints"] == "" and grown["taken"] is False, grown)
+    sv.ev(a, "document.getElementById('grow').remove(); true")
+    # A component that scrolls itself, its link in its shadow root.
+    sv.ev(a, "const h = document.createElement('div'); h.id = 'comp'; "
+             "h.style.cssText = 'display:block;overflow:auto;height:40px'; "
+             "h.attachShadow({ mode: 'open' }).innerHTML = \"<a href='#s'>s</a><div style='height:400px'></div>\"; "
+             "document.body.append(h); true"); time.sleep(0.2)
+    key("f"); sv.ev(a, "document.getElementById('comp').scrollTop = 30; true"); time.sleep(0.5)
+    hosted = key("z")
+    t.ok("a component scrolling its shadow link ends them", hosted["hints"] == "" and hosted["taken"] is False, hosted)
+    sv.ev(a, "document.getElementById('comp').remove(); true")
+    # A frame of the same site in a box that scrolls: the frame's links move.
+    framed = ("document.body.insertAdjacentHTML('beforeend', \"<div id=outer style='overflow:auto;height:60px'>"
+              "<iframe id=fr srcdoc=\\\"<a href='#i'>i</a>\\\" style='display:block;height:40px'></iframe>"
+              "<div style='height:400px'></div></div>\"); true")
+    sv.ev(a, framed); time.sleep(0.6)
+    key("f"); sv.ev(a, "document.getElementById('outer').scrollTop = 30; true"); time.sleep(0.5)
+    outer = key("z")
+    t.ok("the box a frame is in scrolled ends its hints", outer["hints"] == "" and outer["taken"] is False, outer)
+    # The page taking the hints out along with the frame they are on: over,
+    # not put back over a frame that is gone.
+    sv.ev(a, "document.getElementById('outer').scrollTop = 0; true"); time.sleep(0.2)
+    key("f")
+    sv.ev(a, "document.querySelector('search-vim-hints').remove(); document.getElementById('outer').remove(); true")
+    time.sleep(0.4)
+    dropped = key("z")
+    t.ok("hints on a frame taken away are over", dropped["hints"] == "" and dropped["taken"] is False
+         and sv.ev(a, "!!document.querySelector('search-vim-hints')") is False, dropped)
     # The page itself scrolled: the keys are Vim's again, not swallowed by
     # hints no longer there.
     sv.ev(a, "document.body.insertAdjacentHTML('beforeend', \"<div id=tall style='height:3000px'></div>\"); true")

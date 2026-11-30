@@ -549,6 +549,9 @@ final class VimKeys: ObservableObject {
     @Published private(set) var showsNext = false
 
     struct Hinting: Equatable {
+        /// This f's own: an answer to an earlier one (f, Escape, f again
+        /// before the page answered) isn't taken for this one's.
+        let id = UUID()
         /// The tab whose page has them: another tab in front ends them.
         let tab: Tab.ID?
         weak var page: PageView?
@@ -570,7 +573,7 @@ final class VimKeys: ObservableObject {
         }
 
         static func == (a: Hinting, b: Hinting) -> Bool {
-            a.tab == b.tab && a.page === b.page && a.newTab == b.newTab && a.typed == b.typed && a.shown == b.shown
+            a.id == b.id && a.tab == b.tab && a.page === b.page && a.newTab == b.newTab && a.typed == b.typed && a.shown == b.shown
                 && a.labels == b.labels
         }
     }
@@ -1292,7 +1295,7 @@ final class VimKeys: ObservableObject {
         let hints = Hinting(tab: browser.activeID, page: page, newTab: newTab, alphabet: alphabet)
         hinting = hints
         page.callInSearch(VimPage.collectHints, arguments: [:]) { [weak self, weak page] count in
-            guard let self, let page, self.hinting?.page === page else { return }
+            guard let self, let page, self.hinting?.id == hints.id else { return }
             let labels = VimKeys.labels((count as? Int) ?? 0, alphabet: alphabet)
             guard !labels.isEmpty else {
                 self.hinting = nil
@@ -1305,7 +1308,7 @@ final class VimKeys: ObservableObject {
                 self.hinting?.typed.removeLast()
             }
             page.callInSearch(VimPage.drawHints, arguments: ["labels": labels]) { [weak self] drawn in
-                guard let self, self.hinting?.page === page else { return }
+                guard let self, self.hinting?.id == hints.id else { return }
                 guard drawn as? Bool == true else {
                     self.hinting = nil
                     return
@@ -1540,9 +1543,10 @@ enum VimPage {
         looked.add(el);
         const next = el.assignedSlot || el.parentNode;
         if (!next) break;
-        if (next.nodeType === 11) {  // a shadow root: on to its host
+        if (next.nodeType === 11) {  // a shadow root: on to its host, which can scroll too
           roots.add(next);
           el = next.host;
+          if (el) scrollers.set(el, at(el));
         } else if (next.nodeType === 9) {  // a page: on to its frame, if any
           scrollers.set(next, at(next));
           roots.add(next);
@@ -1555,12 +1559,11 @@ enum VimPage {
     }
     scrollers.set(document, at(document));
     const size = [innerWidth, innerHeight];
-    // A page's own scroll comes from its window, its document, its root
-    // element or its scrolling element: all the page.
+    // A page's own scroll comes from its document, its root element or its
+    // scrolling element: all the page.
     const where = (t) => {
       if (!t) return null;
       if (t.nodeType === 9) return t;
-      if (t.document && t.document.nodeType === 9 && t.document.defaultView === t) return t.document;
       const doc = t.ownerDocument;
       return doc && (t === doc.documentElement || t === doc.scrollingElement) ? doc : t;
     };
@@ -1595,6 +1598,17 @@ enum VimPage {
       for (const root of roots) root.addEventListener('scroll', state.scrolled, true);
       addEventListener('resize', state.resized, true);
       addEventListener('pagehide', state.lost, true);
+    };
+    // Still on the page: in the document, and each frame it is in still in
+    // its own (a removed frame's page keeps its nodes "connected").
+    state.live = (el) => {
+      if (!el.isConnected) return false;
+      for (let doc = el.ownerDocument; doc && doc !== document;) {
+        const frame = doc.defaultView && doc.defaultView.frameElement;
+        if (!frame || !frame.isConnected) return false;
+        doc = frame.ownerDocument;
+      }
+      return true;
     };
     state.end = () => {
       if (globalThis.__vimHints === state) globalThis.__vimHints = null;
@@ -1671,7 +1685,7 @@ enum VimPage {
     let back = 0;
     state.kept = new MutationObserver(() => {
       if (globalThis.__vimHints !== state || host.isConnected) return;
-      if (!parent.isConnected || back++ >= 3 || state.items.some((item) => !item.el.isConnected)) {
+      if (!parent.isConnected || back++ >= 3 || state.items.some((item) => !state.live(item.el))) {
         state.lost();
         return;
       }
