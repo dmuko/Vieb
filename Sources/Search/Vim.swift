@@ -1523,28 +1523,61 @@ enum VimPage {
     };
     walk(document, 0, 0);
     const state = { items: found.map((f) => ({ ...f })), host: null };
-    // Where everything scrollable under a hint stood when the hints were
-    // drawn: the page, and each box a hinted thing is inside.
+    // Where everything a hinted thing is inside stood when the hints were
+    // collected: each box up to the page, through shadow roots, slots and
+    // same-site frames, and each frame's page. Every one, scrollable now or
+    // not, as a box can grow and scroll later; one that never scrolls never
+    // moves. A scroll is heard where it happens: in the page, in a frame's
+    // page or in a shadow root, which a box's scroll doesn't leave.
     const scrollers = new Map();
-    const at = (el) => el === document || el === document.documentElement || el === document.scrollingElement
-      ? [scrollX, scrollY] : [el.scrollLeft, el.scrollTop];
-    scrollers.set(document, at(document));
+    const roots = new Set([document]);
+    const at = (t) => t.nodeType === 9
+      ? [t.defaultView ? t.defaultView.scrollX : 0, t.defaultView ? t.defaultView.scrollY : 0]
+      : [t.scrollLeft, t.scrollTop];
     const looked = new Set();
-    const up = (el) => el.parentElement || (el.parentNode && el.parentNode.host) || null;
     for (const item of state.items) {
-      for (let el = up(item.el); el && !looked.has(el); el = up(el)) {
+      for (let el = item.el; el && !looked.has(el);) {
         looked.add(el);
-        if (el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth) scrollers.set(el, at(el));
+        const next = el.assignedSlot || el.parentNode;
+        if (!next) break;
+        if (next.nodeType === 11) {  // a shadow root: on to its host
+          roots.add(next);
+          el = next.host;
+        } else if (next.nodeType === 9) {  // a page: on to its frame, if any
+          scrollers.set(next, at(next));
+          roots.add(next);
+          el = next.defaultView && next.defaultView.frameElement;
+        } else {
+          scrollers.set(next, at(next));
+          el = next;
+        }
       }
     }
+    scrollers.set(document, at(document));
     const size = [innerWidth, innerHeight];
+    // A page's own scroll comes from its window, its document, its root
+    // element or its scrolling element: all the page.
+    const where = (t) => {
+      if (!t) return null;
+      if (t.nodeType === 9) return t;
+      if (t.document && t.document.nodeType === 9 && t.document.defaultView === t) return t.document;
+      const doc = t.ownerDocument;
+      return doc && (t === doc.documentElement || t === doc.scrollingElement) ? doc : t;
+    };
+    // Whether anything under a hint has moved, or the window changed size.
+    state.moved = () => {
+      if (innerWidth !== size[0] || innerHeight !== size[1]) return true;
+      for (const [t, was] of scrollers) {
+        const now = at(t);
+        if (now[0] !== was[0] || now[1] !== was[1]) return true;
+      }
+      return false;
+    };
     // Only a scroll that moved something a hint is on takes them away: a
     // carousel, a ticker or an animation scrolling a box of its own beside
     // them (github.com's front page) leaves them be.
     state.scrolled = (e) => {
-      const first = (e.composedPath && e.composedPath()[0]) || e.target;
-      const target = first === window || first === document.documentElement || first === document.scrollingElement
-        ? document : first;
+      const target = where(e.target);
       const was = scrollers.get(target);
       if (!was) return;
       const now = at(target);
@@ -1558,11 +1591,16 @@ enum VimPage {
       if (innerWidth === size[0] && innerHeight === size[1]) return;
       state.lost();
     };
+    state.listen = () => {
+      for (const root of roots) root.addEventListener('scroll', state.scrolled, true);
+      addEventListener('resize', state.resized, true);
+      addEventListener('pagehide', state.lost, true);
+    };
     state.end = () => {
       if (globalThis.__vimHints === state) globalThis.__vimHints = null;
       if (state.kept) state.kept.disconnect();
       if (state.host) state.host.remove();
-      removeEventListener('scroll', state.scrolled, true);
+      for (const root of roots) root.removeEventListener('scroll', state.scrolled, true);
       removeEventListener('resize', state.resized, true);
       removeEventListener('pagehide', state.lost, true);
     };
@@ -1584,6 +1622,13 @@ enum VimPage {
     static let drawHints = #"""
     const state = globalThis.__vimHints;
     if (!state) return false;
+    // Already drawn (f again before the first answer came back).
+    if (state.host) return true;
+    // Moved between being collected and drawn: the places are old.
+    if (state.moved()) {
+      state.end();
+      return false;
+    }
     const XHTML = 'http://www.w3.org/1999/xhtml';
     const make = (name) => document.createElementNS(XHTML, name);
     const root = document.body || document.documentElement;
@@ -1619,15 +1664,22 @@ enum VimPage {
     const parent = document.documentElement || document.body;
     parent.appendChild(host);
     state.host = host;
-    // A page that puts its own markup back (hydrating, swapping the body)
-    // can take the hints out with it: they go back in.
+    // A page putting its own markup back in <html> (hydrating) can take
+    // the hints out with it: they go back in, a few times at most, so a
+    // page that keeps taking them out isn't fought forever. Once what they
+    // go on is gone, or <html> itself, they are over.
+    let back = 0;
     state.kept = new MutationObserver(() => {
-      if (globalThis.__vimHints === state && !host.isConnected && parent.isConnected) parent.appendChild(host);
+      if (globalThis.__vimHints !== state || host.isConnected) return;
+      if (!parent.isConnected || back++ >= 3 || state.items.some((item) => !item.el.isConnected)) {
+        state.lost();
+        return;
+      }
+      parent.appendChild(host);
     });
     state.kept.observe(parent, { childList: true });
-    addEventListener('scroll', state.scrolled, true);
-    addEventListener('resize', state.resized, true);
-    addEventListener('pagehide', state.lost, true);
+    state.kept.observe(document, { childList: true });
+    state.listen();
     return true;
     """#
 

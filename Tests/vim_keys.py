@@ -180,17 +180,33 @@ try:
          (picked, sv.ev(a, "document.title")))
     key("f"); gone = key(ESC)
     t.ok("Escape takes the hints away", gone["taken"] and gone["hints"] == "", gone)
-    # A box of the page's own scrolling beside them (a carousel, a ticker)
-    # and a video's resize leave them up (github.com's front page).
-    key("f")
+    # A box of the page's own scrolling beside them (a carousel, a ticker),
+    # there before them or put in after, and a video's resize leave them up
+    # (github.com's front page).
     sv.ev(a, "document.body.insertAdjacentHTML('beforeend', \"<div id=ticker style='overflow:auto;height:20px'>"
              "<div style='height:400px'></div></div>\"); true"); time.sleep(0.2)
-    sv.ev(a, "document.getElementById('ticker').scrollTop = 100; "
+    key("f")
+    sv.ev(a, "document.body.insertAdjacentHTML('beforeend', \"<div id=later style='overflow:auto;height:20px'>"
+             "<div style='height:400px'></div></div>\"); true"); time.sleep(0.2)
+    sv.ev(a, "document.getElementById('ticker').scrollTop = 100; document.getElementById('later').scrollTop = 100; "
              "document.getElementById('ticker').dispatchEvent(new Event('resize')); "
              "dispatchEvent(new Event('resize')); true"); time.sleep(0.5)
     kept = key("z")
     t.ok("a box scrolling beside the hints leaves them up", kept["taken"] and kept["hints"] == "shown", kept)
-    key(ESC); sv.ev(a, "document.getElementById('ticker').remove(); true")
+    # The page taking the hints out of <html> (hydrating): they go back.
+    sv.ev(a, "document.querySelector('search-vim-hints').remove(); true"); time.sleep(0.3)
+    back = key("z")
+    t.ok("hints taken out by the page go back in",
+         back["hints"] == "shown" and sv.ev(a, "!!document.querySelector('search-vim-hints')") is True, back)
+    key(ESC); sv.ev(a, "document.getElementById('ticker').remove(); document.getElementById('later').remove(); true")
+    t.ok("Escape takes them out for good", sv.ev(a, "!!document.querySelector('search-vim-hints')") is False)
+    # A box a hinted link is in, scrolled: the link has moved, the hints go.
+    sv.ev(a, "document.body.insertAdjacentHTML('beforeend', \"<div id=pane style='overflow:auto;height:40px'>"
+             "<a href='#in'>in</a><div style='height:400px'></div></div>\"); true"); time.sleep(0.2)
+    key("f"); sv.ev(a, "document.getElementById('pane').scrollTop = 30; true"); time.sleep(0.5)
+    moved = key("z")
+    t.ok("the box a hinted link is in scrolled ends them", moved["hints"] == "" and moved["taken"] is False, moved)
+    sv.ev(a, "document.getElementById('pane').remove(); true")
     # The page itself scrolled: the keys are Vim's again, not swallowed by
     # hints no longer there.
     sv.ev(a, "document.body.insertAdjacentHTML('beforeend', \"<div id=tall style='height:3000px'></div>\"); true")
