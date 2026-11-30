@@ -549,6 +549,9 @@ final class VimKeys: ObservableObject {
     @Published private(set) var showsNext = false
 
     struct Hinting: Equatable {
+        /// This f's own: an answer to an earlier one (f, Escape, f again
+        /// before the page answered) isn't taken for this one's.
+        let id = UUID()
         /// The tab whose page has them: another tab in front ends them.
         let tab: Tab.ID?
         weak var page: PageView?
@@ -570,7 +573,7 @@ final class VimKeys: ObservableObject {
         }
 
         static func == (a: Hinting, b: Hinting) -> Bool {
-            a.tab == b.tab && a.page === b.page && a.newTab == b.newTab && a.typed == b.typed && a.shown == b.shown
+            a.id == b.id && a.tab == b.tab && a.page === b.page && a.newTab == b.newTab && a.typed == b.typed && a.shown == b.shown
                 && a.labels == b.labels
         }
     }
@@ -1292,7 +1295,7 @@ final class VimKeys: ObservableObject {
         let hints = Hinting(tab: browser.activeID, page: page, newTab: newTab, alphabet: alphabet)
         hinting = hints
         page.callInSearch(VimPage.collectHints, arguments: [:]) { [weak self, weak page] count in
-            guard let self, let page, self.hinting?.page === page else { return }
+            guard let self, let page, self.hinting?.id == hints.id else { return }
             let labels = VimKeys.labels((count as? Int) ?? 0, alphabet: alphabet)
             guard !labels.isEmpty else {
                 self.hinting = nil
@@ -1305,7 +1308,7 @@ final class VimKeys: ObservableObject {
                 self.hinting?.typed.removeLast()
             }
             page.callInSearch(VimPage.drawHints, arguments: ["labels": labels]) { [weak self] drawn in
-                guard let self, self.hinting?.page === page else { return }
+                guard let self, self.hinting?.id == hints.id else { return }
                 guard drawn as? Bool == true else {
                     self.hinting = nil
                     return
@@ -1523,12 +1526,97 @@ enum VimPage {
     };
     walk(document, 0, 0);
     const state = { items: found.map((f) => ({ ...f })), host: null };
+    // Where everything a hinted thing is inside stood when the hints were
+    // collected: each box up to the page, through shadow roots, slots and
+    // same-site frames, and each frame's page. Every one, scrollable now or
+    // not, as a box can grow and scroll later; one that never scrolls never
+    // moves. A scroll is heard where it happens: in the page, in a frame's
+    // page or in a shadow root, which a box's scroll doesn't leave.
+    const scrollers = new Map();
+    const roots = new Set([document]);
+    const at = (t) => t.nodeType === 9
+      ? [t.defaultView ? t.defaultView.scrollX : 0, t.defaultView ? t.defaultView.scrollY : 0]
+      : [t.scrollLeft, t.scrollTop];
+    const looked = new Set();
+    for (const item of state.items) {
+      for (let el = item.el; el && !looked.has(el);) {
+        looked.add(el);
+        const next = el.assignedSlot || el.parentNode;
+        if (!next) break;
+        if (next.nodeType === 11) {  // a shadow root: on to its host, which can scroll too
+          roots.add(next);
+          el = next.host;
+          if (el) scrollers.set(el, at(el));
+        } else if (next.nodeType === 9) {  // a page: on to its frame, if any
+          scrollers.set(next, at(next));
+          roots.add(next);
+          el = next.defaultView && next.defaultView.frameElement;
+        } else {
+          scrollers.set(next, at(next));
+          el = next;
+        }
+      }
+    }
+    scrollers.set(document, at(document));
+    const size = [innerWidth, innerHeight];
+    // A page's own scroll comes from its document, its root element or its
+    // scrolling element: all the page.
+    const where = (t) => {
+      if (!t) return null;
+      if (t.nodeType === 9) return t;
+      const doc = t.ownerDocument;
+      return doc && (t === doc.documentElement || t === doc.scrollingElement) ? doc : t;
+    };
+    // Whether anything under a hint has moved, or the window changed size.
+    state.moved = () => {
+      if (innerWidth !== size[0] || innerHeight !== size[1]) return true;
+      for (const [t, was] of scrollers) {
+        const now = at(t);
+        if (now[0] !== was[0] || now[1] !== was[1]) return true;
+      }
+      return false;
+    };
+    // Only a scroll that moved something a hint is on takes them away: a
+    // carousel, a ticker or an animation scrolling a box of its own beside
+    // them (github.com's front page) leaves them be.
+    state.scrolled = (e) => {
+      const target = where(e.target);
+      const was = scrollers.get(target);
+      if (!was) return;
+      const now = at(target);
+      if (now[0] === was[0] && now[1] === was[1]) return;
+      state.lost();
+    };
+    // The window's own size, not a video's (a <video> sends resize too,
+    // and the capture hears it).
+    state.resized = (e) => {
+      if (e.target !== window) return;
+      if (innerWidth === size[0] && innerHeight === size[1]) return;
+      state.lost();
+    };
+    state.listen = () => {
+      for (const root of roots) root.addEventListener('scroll', state.scrolled, true);
+      addEventListener('resize', state.resized, true);
+      addEventListener('pagehide', state.lost, true);
+    };
+    // Still on the page: in the document, and each frame it is in still in
+    // its own (a removed frame's page keeps its nodes "connected").
+    state.live = (el) => {
+      if (!el.isConnected) return false;
+      for (let doc = el.ownerDocument; doc && doc !== document;) {
+        const frame = doc.defaultView && doc.defaultView.frameElement;
+        if (!frame || !frame.isConnected) return false;
+        doc = frame.ownerDocument;
+      }
+      return true;
+    };
     state.end = () => {
-      if (state.host) state.host.remove();
-      removeEventListener('scroll', state.lost, true);
-      removeEventListener('resize', state.lost, true);
-      removeEventListener('pagehide', state.lost, true);
       if (globalThis.__vimHints === state) globalThis.__vimHints = null;
+      if (state.kept) state.kept.disconnect();
+      if (state.host) state.host.remove();
+      for (const root of roots) root.removeEventListener('scroll', state.scrolled, true);
+      removeEventListener('resize', state.resized, true);
+      removeEventListener('pagehide', state.lost, true);
     };
     // Taken away by the page, not by a key: Search is told, so the keys
     // stop being the hints'.
@@ -1548,6 +1636,13 @@ enum VimPage {
     static let drawHints = #"""
     const state = globalThis.__vimHints;
     if (!state) return false;
+    // Already drawn (f again before the first answer came back).
+    if (state.host) return true;
+    // Moved between being collected and drawn: the places are old.
+    if (state.moved()) {
+      state.end();
+      return false;
+    }
     const XHTML = 'http://www.w3.org/1999/xhtml';
     const make = (name) => document.createElementNS(XHTML, name);
     const root = document.body || document.documentElement;
@@ -1580,11 +1675,25 @@ enum VimPage {
       item.node = node;
       shadow.appendChild(node);
     });
-    (document.documentElement || document.body).appendChild(host);
+    const parent = document.documentElement || document.body;
+    parent.appendChild(host);
     state.host = host;
-    addEventListener('scroll', state.lost, true);
-    addEventListener('resize', state.lost, true);
-    addEventListener('pagehide', state.lost, true);
+    // A page putting its own markup back in <html> (hydrating) can take
+    // the hints out with it: they go back in, a few times at most, so a
+    // page that keeps taking them out isn't fought forever. Once what they
+    // go on is gone, or <html> itself, they are over.
+    let back = 0;
+    state.kept = new MutationObserver(() => {
+      if (globalThis.__vimHints !== state || host.isConnected) return;
+      if (!parent.isConnected || back++ >= 3 || state.items.some((item) => !state.live(item.el))) {
+        state.lost();
+        return;
+      }
+      parent.appendChild(host);
+    });
+    state.kept.observe(parent, { childList: true });
+    state.kept.observe(document, { childList: true });
+    state.listen();
     return true;
     """#
 
