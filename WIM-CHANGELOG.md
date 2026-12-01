@@ -13,6 +13,12 @@ section becomes the notes on the GitHub release. See [FORK.md](FORK.md).
 
 ## Unreleased
 
+## 1.0.22.5 — 2026-12-01
+
+### Added
+
+- Vim keys: keys typed in a field can press others, as Vim's imap. `imap jj <esc>` in Settings › Keyboard & Mouse › Vim keys › Custom key mappings, or on the command line (`:imap`, `:inoremap`, `:iunmap`), makes jj typed in a page's field, the address field, ⌘K or in `i` press Escape, as the Escape key itself does: the field let go of, `i` ended, the address field or ⌘K put away. imap presses `<esc>`, `<cr>`, `<tab>` and `<bs>`, one or more. The first j waits until the next key says whether it is jj's; any other key lets it into the field first, and so do a second gone by, a click, a ⌘ key, a key held down and a word being composed. Not on the command line, nor in the mappings' own field. Both complete the lines, and `?` lists them under In a field. `swift test --filter VimFieldKeysTests`, `python3 Tests/vim_keys.py`
+
 ## 1.0.22.4 — 2026-11-30
 
 ### Added
