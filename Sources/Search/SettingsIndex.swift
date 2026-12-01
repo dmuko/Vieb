@@ -790,12 +790,17 @@ enum SettingsIndex {
               keys: ["vim.hints"], words: ["link hints", "hint characters", "vimium", "home row"], parent: "vim.keys"),
         .init(id: "vim.maps", group: "vim", icon: "list.bullet.rectangle",
               title: "Custom key mappings", detail: "Lines as Vimium's: map <c-d> scrollPageDown, unmap x, unmapAll",
-              more: "One a line, over the usual keys, each over the ones before it. Commands go by Vimium's names, so a Vimium configuration can be pasted as it is; a line starting with \" or # is a comment. ⌃D is written <c-d>, Space <space>. The leader is Space: ␣s lists the spaces, ␣t this space's tabs, ␣␣ goes to the tab before; let mapleader = \",\" makes it another key, and map <leader>x removeTab puts a command after it.",
+              more: "One a line, over the usual keys, each over the ones before it. Commands go by Vimium's names, so a Vimium configuration can be pasted as it is; a line starting with \" or # is a comment. ⌃D is written <c-d>, Space <space>. The leader is Space: ␣s lists the spaces, ␣t this space's tabs, ␣␣ goes to the tab before; let mapleader = \",\" makes it another key, and map <leader>x removeTab puts a command after it. Besides Vimium's names, keys can run the command line's commands and the menus' by name (map <leader>, settings, map <leader>r view.reader), or a whole line as Vim's (map <leader>g :open github.com<cr>); Show all commands lists them, and Tab completes them as you type.",
               keys: ["vim.maps"], words: ["map", "unmap", "unmapall", "remap", "key mappings", "bindings", "vimium", "custom keys",
                                           "leader", "mapleader", "which-key", "space menu"], parent: "vim.keys"),
         .init(id: "vim.help", group: "vim", icon: "questionmark.circle",
               title: "Show all keys", detail: "Every key as it is now, mappings included, as ? shows them",
               keys: ["vim.help"], words: ["help", "cheat sheet", "list of keys", "vimium"], parent: "vim.keys"),
+        .init(id: "vim.commands", group: "vim", icon: "command",
+              title: "Show all commands", detail: "Every command keys can be mapped to, by the name a mapping writes, and its keys",
+              more: "Vim keys' commands by Vimium's names, the command line's own (settings, open) and the menus' (view.reader). Type to find one, and Return runs it. map <leader>, settings maps keys to one; map <leader>g :open github.com<cr> to a whole line.",
+              keys: ["vim.commands"], words: ["commands", "command list", "command palette", "actions", "map", "native", "menu commands"],
+              parent: "vim.keys"),
         .init(id: "launcher.on", group: "anywhere", icon: "rectangle.and.text.magnifyingglass",
               title: "Open the address field from any app", detail: "A key of your own raises it over the app you're in, as Spotlight does",
               more: "Return opens what you typed in a new tab of Wim's window in front, or goes to the tab that already has it, and brings Wim forward. Escape, a click outside or the key again puts it away and leaves you where you were. With a window of Wim's in front, the key is left to the page: ⌘L is the field there.",
@@ -1016,7 +1021,7 @@ enum SettingsIndex {
         case "bookmarks.iconsOnly": return prefs.bookmarksBar
         case "bookmarks.newTabOnly": return prefs.bookmarksBar && !prefs.sideBookmarks
         case "passwords.fill.prove": return prefs.fillsPasswords
-        case "vim.hints", "vim.maps", "vim.help": return prefs.vimKeys
+        case "vim.hints", "vim.maps", "vim.help", "vim.commands": return prefs.vimKeys
         case "toolbar.left", "tabs.compact": return !prefs.sidebar
         case "profiles.oneWindow": return Profiles.shared.several
         case "spaces.links", "links.ask", "spaces.buttons": return prefs.usesSpaces

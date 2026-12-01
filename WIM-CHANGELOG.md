@@ -13,6 +13,16 @@ section becomes the notes on the GitHub release. See [FORK.md](FORK.md).
 
 ## Unreleased
 
+## 1.0.22.4 — 2026-11-30
+
+### Added
+
+- Vim keys: keys can be mapped to any of Wim's commands, not only Vimium's. A mapping names a command of the command line or a menu's (`map <leader>, settings`, `map <leader>r view.reader`) or writes a whole line as Vim does (`map <leader>g :open github.com<cr>`; without `<cr>` the command line comes up with the line in it). `?` now finds commands: type to search every command by its name, what it does or its keys, Tab goes between the keys and the commands, and Return runs the one picked. Settings › Vim keys › Show all commands opens the same list, and Custom key mappings completes the line you are typing (Tab, ↓ ↑), as `:map` does. `swift test --filter VimMapLineTests`, `python3 Tests/vim_command.py`
+
+### Fixed
+
+- Vim keys: link hints (`f`, `F`) stay up while the page animates beside them. Any scroll or resize the page made took them away at once, so a carousel or ticker scrolling its own box, or a video changing size, flashed them for a moment (github.com's front page, signed out). Now only a scroll that moves the page or a box a hinted link is in, through shadow roots and same-site frames, or the window really changing size, ends them. A page putting its own markup back puts the hints back too, and a late answer to an earlier `f` is no longer drawn as this one's. `python3 Tests/vim_keys.py`
+
 ## 1.0.22.3 — 2026-11-29
 
 ### Added

@@ -280,6 +280,7 @@ Settings › Keyboard & Mouse, a new group **Vim keys**:
   unmap x
   ```
 - **Show all keys** – opens the `?` help
+- **Show all commands** – opens the `?` help's list of commands (section 13.2)
 
 Mappings (`VimMappings`, `Preferences.vimMappings`, key `vim.maps`) are read
 as they are typed. `let mapleader = ","` changes the leader (section 11.7):
@@ -1052,3 +1053,152 @@ as it is.
   field's `:` character.
 - The code is in `VimMapLine.swift`. The tests are in `VimMapLineTests` and
   `Tests/vim_command.py`.
+
+## 13. Mapping targets, the command list and completion (step 14)
+
+Status: **implemented** · 2026-11-30 · branch `vim-map-targets` ·
+decisions from the interview in section 13.5
+
+Mappings knew only Vimium's names, so, for example, Settings couldn't be
+opened with a key (`map <leader>, settings` was an error), and the commands'
+names couldn't be found anywhere but in Vimium's help. Now:
+
+```
+map <leader>, settings                 a command line command by its name
+map <leader>r view.reader              a menu command by its id
+map <leader>g :open github.com<cr>     a whole command line
+map <leader>o :open<space>             a line without <cr>: the command line opens
+```
+
+### 13.1 Targets
+
+A mapping's target (`VimAction`) is either a Vim key's command
+(`.command(VimCommand)`) or a command line (`.line(text, run:)`). The maps are
+now `[String: VimAction]` (`VimMappings.applied`, `VimSequence`,
+`VimKeys.map`).
+
+| Line | Target | What it does |
+|---|---|---|
+| `map x reload` | Vimium's name first | `.command(.reload)`, as before |
+| `map x settings`, `map x q` | a command line command's own name or short name | `.line("settings", run: true)`: run as Return on the command line runs it |
+| `map x view.reader` | a menu command's id | the same |
+| `map x buffer` | a command whose parameter is required | `.line("buffer ", run: false)`: the command line opens with the name |
+| `map x :open github.com<cr>` | Vim's line | run as Return runs it; `<cr>`, `<enter>` or `<return>` at the end |
+| `map x :open<space>` | a line without `<cr>` | the command line opens with the line, the caret at the end |
+| `map x :` | an empty line | an empty command line |
+
+- A name is looked up first among Vimium's names, so that a Vimium
+  configuration means what it did before, then among the command line's
+  commands by name or short name (`VimCommandLine.known`), in any case. A name
+  isn't completed from its start (`map x sett` is an error); in Vim's line it
+  is completed as on the command line (`:tabc<cr>`).
+- In a `:` line, `<space>` is a space. Spaces at the end of a line would be
+  lost in the field, so they are written as `<space>` (`VimAction.written`).
+  A `<cr>` in the middle of a line is an error: one line per key.
+- The line's command is checked as it is typed ("No command foo here"), but
+  its parameters only when it runs (`VimCommandLine.prepare`), because a
+  space, say, may have gone. An error when running shows as an announcement
+  (`browser.announce`) and a beep, as on the command line.
+- Lines don't repeat when held, and they don't go into the command line's
+  history.
+- The command line's `:map x` shows the target as it is written
+  (`x  :open github.com<cr>  :open github.com`), and the `?` help's list of
+  keys in the group **Other** (a group of their own would push the grid past
+  the bottom of the window). Which-key (`␣`) shows the lines' titles.
+
+### 13.2 The command list in the `?` help
+
+The `?` help now has two views, **Keys** (the list from before) and
+**Commands**, and a search line. Keys are read in `VimKeys.helpKey`, as for
+menus and hints: there is no text field, so focus doesn't move anywhere.
+
+| Key | Action |
+|---|---|
+| a letter, digit or space | into the search; the view changes to the commands |
+| ⌫ | removes a character from the search |
+| Tab | Keys ↔ Commands |
+| ↓ ↑, ⌃J ⌃K, ⌃N ⌃P | the highlighted row |
+| Return | runs the highlighted command (as `map x name` would run it) |
+| `?` with an empty search, Esc | closes |
+| a ⌘ combination | closes and goes on |
+
+- The list is `VimHelp.commandRows`: every target (`VimMapLine.targets`), in
+  order the Vim keys' commands, the command line's own and the menu commands,
+  by section when there is no search. A row has the name to write in a
+  mapping, the title and the current key (a Vim key, a line's mapping or the
+  menu's key, `VimKeysShown`).
+- The search ranks as the command line does (`VimCommandLine.ranked`: the
+  start of the name, the title's words, the order of letters). If the search
+  is a mapped key (`gt`), its command comes first.
+- At the bottom it says how to map the highlighted one: `map <keys> settings`.
+- **Settings** has a new row, Settings › Vim keys › **Show all commands**
+  (`vim.commands`), which opens the help straight at the commands
+  (`VimKeys.showCommands`). In the `:set` table it is `.settingsOnly`.
+- A change from before: the help no longer closes on any key, because letters
+  go into the search. Esc and `?` close it.
+
+### 13.3 Completion in the mappings field
+
+Settings › Vim keys › Custom key mappings is now an AppKit `NSTextView`
+(`VimMapField.swift`), because SwiftUI's `TextEditor` doesn't tell where the
+caret is on macOS 14, and doesn't give up Tab and the arrows. Under the field
+comes a list of ways to go on with the caret's line (`VimMapLine.complete`):
+
+| Caret | List |
+|---|---|
+| in the first word of the line | `map`, `unmap`, `unmapAll`, `let mapleader = ","` |
+| after `map`'s keys | every target by name or by the words of its title, lines when starting with `:` (`:tabnext<cr>`, `:tabnew `) |
+| in `unmap`'s keys | the mapped keys (the field's own lines too) |
+| elsewhere, or the word already complete | no list |
+
+- Tab takes the highlighted row or the first, ↓ ↑ (⌃N ⌃P) highlight, Return
+  takes the highlighted one, and with nothing highlighted it starts a new
+  line. Esc hides the list, a second Esc lets go of the field, and the keys
+  are Vim's again. A click takes a row.
+- macOS's substitutions (smart quotes, dashes, spelling correction) are
+  turned off in the field, because `"` starts a comment and
+  `let mapleader = ","` needs straight quotes.
+- Settings' `mapping` is now `@State`, not `FocusState`: the field says itself
+  when the caret is in it, and Edit (or Return on the row) puts it there.
+- `:map`'s completion on the command line uses the same list
+  (`VimMapLine.rows`), so every target can be found there too.
+
+### 13.4 Changes
+
+- **`Vim.swift`**: `VimAction` (`written`, `title`, `repeats`),
+  `VimMappings` (`action`, `line`, `@MainActor init`), maps of
+  `VimAction`s, `VimKeys.runLine`, `helpKey`, `showCommands`,
+  `run(_ row:)`, `VimHelp` (Keys/Commands, search, `commandRows`).
+- **`VimMapLine.swift`**: `targets`, `rows`, `symbol`, `target`, the field's
+  completion `complete`.
+- **`VimMapField.swift`** (new): `VimMappingsField`, `VimMappingsEditor`,
+  `VimMapCompleter`.
+- **`VimCommandLine.swift`**: `known`, `ranked`, `VimKeysShown` made visible,
+  and the lines' keys.
+- **`VimMenu.swift`**: which-key with `VimAction`s.
+- **`Browser.swift`**: `openCommandLine(with:)`.
+- **`Settings.swift`**, **`SettingsIndex.swift`**, **`VimSet.swift`**:
+  `vim.commands`, the mappings row's help text, `mapping` as `@State`.
+- **`Bench.swift`**: `vimkey` reports `helpCommands`, `helpQuery`, `helpRow`.
+
+### 13.5 Decisions from the interview
+
+| Question | Decision |
+|---|---|
+| The leader in the command line's `:map` | Already worked; the problem was a target that wasn't accepted |
+| Syntax for native commands | Both: the name as it is (`map <leader>, settings`) and Vim's line (`:open github.com<cr>`, without `<cr>` to the command line) |
+| The command list | A search and every command in the `?` help; a Show all commands row in Settings for the same list |
+| Completion in the mappings field | Yes, a list under the field as on the command line |
+
+### 13.6 Tests
+
+- **VimMapLineTests**: names and lines (`settings`, `View.Reader`, `q`,
+  `buffer`, `:open …<CR>`, `:open<space>`, `:`, `:tabc<cr>`), errors,
+  `written` reads back the same, keys run the line (Settings open, the
+  command line with the line, `:tabnew<cr>`), `:map`'s completion, the
+  field's completion (`complete`).
+- **VimTests**: the `?` help's keys (Tab, search, ⌫, ⌘), the command list's
+  sections, searching by key (`gt`), Return runs the highlighted one.
+- **vim_command.py** (bench): `:map <leader>, sett` → Tab → Return writes the
+  line and `␣,` opens Settings, `:open<space>` stays on the command line,
+  `:tabnew<cr>` runs, `?` + `read` finds `reader`.

@@ -30,9 +30,9 @@ Turn them on in Settings › Keyboard & Mouse › Vim keys. They are read by Wim
 | `H` `L` back, forward · `r` reload | `/` `n` `N` find · `yy` copy address |
 | `o` `O` address field, here or in a new tab · `b` `B` bookmarks | `T` open tabs (⌘K) · `ge` `gE` edit the address |
 | `gs` keys into the tab list · `gn` `gp` next, previous space | `␣s` spaces, `␣t` this space's tabs, `␣␣` the previous tab |
-| `:` command line (`:open`, `:tabnew`, `:b`, `:set`, `:map`…) | `i` every key to the page until Escape · `?` every key |
+| `:` command line (`:open`, `:tabnew`, `:b`, `:set`, `:map`…) | `i` every key to the page until Escape · `?` every key and command |
 
-Settings, History, Downloads and Bookmarks, the site card, the ⌃Tab switcher and dialogs take `j`/`k` and Return too. Space is the leader unless `let mapleader = ","` says otherwise. Your own keys go in Custom key mappings as Vimium's lines (`map <c-d> scrollPageDown`, `unmap x`), so a Vimium configuration pastes as it is. How it is all built, and why, is in [docs/VIM.md](docs/VIM.md).
+Settings, History, Downloads and Bookmarks, the site card, the ⌃Tab switcher and dialogs take `j`/`k` and Return too. Space is the leader unless `let mapleader = ","` says otherwise. Your own keys go in Custom key mappings as Vimium's lines (`map <c-d> scrollPageDown`, `unmap x`), so a Vimium configuration pastes as it is; a key can also run any command line command or menu command (`map <leader>, settings`, `map <leader>g :open github.com<cr>`). How it is all built, and why, is in [docs/VIM.md](docs/VIM.md).
 
 The rest of this file is Search's README, with the app's name changed.
 
