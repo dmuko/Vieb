@@ -1,6 +1,6 @@
 # Wim — Web (browsing) Improved
 
-A small, fast, quiet web browser for the Mac, driven from the keyboard. **Wim** is a fork of [Search](https://github.com/driceroland/Search) by [Office Commun](https://officecommun.com), with native, Vimium-style Vim keys across the whole browser: pages, Settings, History, Downloads, Bookmarks, the tab list, ⌘K, the address field, popovers and dialogs. See [docs/VIM.md](docs/VIM.md).
+A small, fast, quiet web browser for the Mac, driven from the keyboard. **Wim** is a fork of [Search](https://github.com/driceroland/Search) by [Office Commun](https://officecommun.com), with native, Vimium-style Vim keys across the whole browser: pages, Settings, History, Downloads, Bookmarks, the tab list, ⌘K, the address field, popovers and dialogs. See [Vim keys](#vim-keys) below.
 
 ![Wim, with its tabs down the left and a page taking the rest of the window](.github/screenshot.png)
 
@@ -14,9 +14,25 @@ Apple Silicon, macOS 14 or later. `brew upgrade --cask wim` brings the next rele
 
 - **Its own app.** `Wim.app`, bundle id `com.dmuko.wim`, data in `~/Library/Application Support/Wim/`. It runs beside an installed Search without sharing settings, passwords or sign-ins. The first time it opens, it copies Search's folder and settings, so your tabs, pins, spaces, bookmarks and history come along. Cookies, sign-ins and saved passwords stay with Search.
 - **No Office Commun services.** Wim doesn't read Search's update feed, so it updates through Homebrew instead, and there are no developer tools packages or AI engine downloads. It also leaves out the news-by-email and iPhone beta sign-ups. Help › Send Feedback… opens a new issue in [dmuko/Wim](https://github.com/dmuko/Wim/issues).
-- **Vim keys**, behind Settings › Keyboard & Mouse › Vim keys and off by default.
+- **Vim keys**, behind Settings › Keyboard & Mouse › Vim keys and off by default. See below.
+- **Search Tabs in All Spaces.** `⇧⌘K` is `⌘K`'s list across the tabs of every space in the window's profile; Return goes to that space and that tab.
 - **No passkeys or Sync with iCloud, for now.** Both need a provisioning profile for Wim's bundle id, which its builds don't have yet.
 - **A fork for good.** Wim isn't headed upstream; it takes in Search's changes by merging `upstream/main`. The code stays Search's own (`Sources/Search`, the `Search` SwiftPM targets) so those merges stay easy, and the name people see is set in `Sources/Search/Brand.swift`. What Wim adds is in [WIM-CHANGELOG.md](WIM-CHANGELOG.md); how merging and releasing go is in [FORK.md](FORK.md).
+
+### Vim keys
+
+Turn them on in Settings › Keyboard & Mouse › Vim keys. They are read by Wim itself, not by an extension, so they reach the parts of the browser a page script can't, and nothing is put into pages: a key that needs the page runs one call when it is pressed. A key is the character your layout types, so on a Finnish keyboard `/` is ⇧7. Keys held with ⌘ are never Vim's, and a field with the caret keeps every key until Escape.
+
+| | |
+|---|---|
+| `j` `k` `h` `l` `d` `u` `gg` `G` scroll | `f` / `F` link hints, here or in a tab behind · `gi` first field |
+| `K` `J` / `gt` `gT` next, previous tab · `g0` `g$` first, last | `x` / `X` close, reopen · `t` new tab · `yt` duplicate |
+| `H` `L` back, forward · `r` reload | `/` `n` `N` find · `yy` copy address |
+| `o` `O` address field, here or in a new tab · `b` `B` bookmarks | `T` open tabs (⌘K) · `ge` `gE` edit the address |
+| `gs` keys into the tab list · `gn` `gp` next, previous space | `␣s` spaces, `␣t` this space's tabs, `␣␣` the previous tab |
+| `:` command line (`:open`, `:tabnew`, `:b`, `:set`, `:map`…) | `i` every key to the page until Escape · `?` every key |
+
+Settings, History, Downloads and Bookmarks, the site card, the ⌃Tab switcher and dialogs take `j`/`k` and Return too. Space is the leader unless `let mapleader = ","` says otherwise. Your own keys go in Custom key mappings as Vimium's lines (`map <c-d> scrollPageDown`, `unmap x`), so a Vimium configuration pastes as it is. How it is all built, and why, is in [docs/VIM.md](docs/VIM.md).
 
 The rest of this file is Search's README, with the app's name changed.
 
