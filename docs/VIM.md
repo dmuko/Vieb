@@ -1202,3 +1202,123 @@ comes a list of ways to go on with the caret's line (`VimMapLine.complete`):
 - **vim_command.py** (bench): `:map <leader>, sett` → Tab → Return writes the
   line and `␣,` opens Settings, `:open<space>` stays on the command line,
   `:tabnew<cr>` runs, `?` + `read` finds `reader`.
+
+## 14. A field's mappings: `imap jj <esc>` (step 15)
+
+Status: **implemented** · 2026-12-01 · branch `vim-imap` ·
+decisions from the interview in 14.5
+
+A mapping's target can now be a key press. As in Vim, these go on an `imap`
+line of their own, which holds in text fields and in `i`:
+
+```
+imap jj <esc>          in a field or in i, jj presses Escape
+inoremap jk <esc>      the same as imap (mappings aren't recursive)
+imap <c-l> <tab>
+imap ;; <esc><cr>
+iunmap jj
+```
+
+### 14.1 Lines
+
+- **The left side** is as in `map`: characters, `<c-x>`, `<space>` and
+  `<leader>`. `<esc>` is still an error ("Escape stays Escape"). A key that
+  begins an imap key is held in every field: with the default leader,
+  `imap <leader>x` holds every Space typed for up to a second.
+- **The right side** is one or more of `<esc>`, `<cr>`, `<tab>` and `<bs>`.
+  Vim's other names work too: `<Esc>`, `<enter>`, `<return>`, `<backspace>`
+  and `<escape>`. Anything else is the error
+  "imap presses keys: <esc>, <cr>, <tab>, <bs>".
+- `map jj <esc>` is an error ("Keys pressing keys go in a field's mappings:
+  imap jj <esc>"). `map` stays the mapping for normal mode.
+- **There are no defaults.** `unmapAll` touches only normal mode's keys, and
+  `iunmap` writes no `iunmap` line, since there is no default to undo.
+- **Model:** `VimMappings.Change.imap` and `.iunmap`, `VimMappings.insertMap`
+  (with the leader in place) and the target `VimAction.keys([String])`
+  ("Press Escape").
+
+### 14.2 In a field
+
+`VimKeys.take` reads a field's mappings first, when the caret is in a field
+or `i` is on (`fieldKey`). They have a `VimSequence` of their own.
+
+| Case | What happens |
+|---|---|
+| a `j` that can begin `jj` | held back; the field doesn't see it |
+| a second `j` | the held one is dropped and Escape is pressed |
+| `x` after the held one | the held `j` into the field first, then `x` |
+| `jjk` when the mapping is `jk` | the first `j` into the field, the second held |
+| `jjjk` when the mapping is `jjk` | the first `j` into the field, `jj` held, `k` presses Escape: keys that follow none are forgotten one at a time, as in Vim (`VimSequence.forgetsOneAtATime`) |
+| a second with no key | the held one into the field |
+| a click in the window, a ⌘ key, a held key, a word being composed (IME, a dead key) | the held one into the field; the key goes on as before |
+
+- A held key goes into the field through the window (`window.sendEvent`,
+  `VimKeys.resend`), past the monitor. Its key up is held with it and sent
+  after it, and the key ups of keys a mapping took never reach the field, so
+  a page never sees a key go up before it went down (`VimKeys.keyUp`; the
+  window's monitor hears key ups for this alone).
+- Pressed keys go to the head of AppKit's queue (`NSApp.postEvent`,
+  `VimKeys.press`, `VimKeys.events`). They pass through the whole key chain
+  like a real press: Escape blurs the page's field (`leaveField`), ends `i`,
+  and closes the address field or ⌘K. There is no logic alongside.
+- Not on the command line (`browser.commanding`), nor in the mappings field
+  (`VimMappingsEditor.identifier`), where `imap jj <esc>` is written, nor
+  while the `?` list, the leader's menu or hints have the keys.
+- Vim doesn't listen to the tab's own address field (`editingTab`) or a new
+  space's name (`makingSpace`), so `ContentView.take` asks for a field's keys
+  there separately (`VimKeys.typeKey`).
+- `VimSequence.dropped` says which keys the last key made it forget. They are
+  the first of the held ones, and they go into the field before the new one.
+- The keys pressed each have a moment of their own, so `<esc><esc>` is two
+  presses.
+
+### 14.3 Completion and help
+
+- **Command line:** `:imap` (alias `:inoremap`) and `:iunmap`,
+  `VimCommandLine.Param` `.insertMapping` and `.insertMapped`. After the keys
+  the list shows `<esc>`, `<cr>`, `<tab>` and `<bs>` (`VimMapLine.pressRows`),
+  and `:iunmap` shows a field's mapped keys. `:imap jj` says what `jj` presses.
+  `:map`/`:unmap` and `:imap`/`:iunmap` don't remove each other's lines.
+- **Mappings field:** the first word's list gets `imap` and `iunmap`. After
+  `imap`'s keys come the keys it can press, and after `iunmap` the mapped
+  keys. The placeholder has the line `imap jj <esc>`.
+- **`?` help:** the Keys view gets a group **In a field** while there are
+  imap lines.
+- **SettingsIndex:** the search words `imap`, `iunmap`, `inoremap`, `jj` and
+  `escape`.
+
+### 14.4 Tests
+
+- **VimFieldKeysTests:**
+  - lines, errors, the leader and `unmapAll`
+  - the command line, and its lines kept apart from `map`'s
+  - completion
+  - in a field `jj` → Escape, `jx` → `j` and `x`, `jjk` → `j` and Escape
+  - the timeout, a click, ⌘ and a held key
+  - `i`, normal mode and no mappings
+- **vim_keys.py:** in a page's field
+  - `j` is held
+  - `jx` writes `jx`
+  - `jj` blurs the field and writes nothing
+  - a lone `j` goes into the field after a second
+  - in `i`, `jj` ends it
+  - in the address field, `jj` closes it
+- **Bench:** a hidden probe window has no key focus, so `vimkey` hooks
+  `resend` and `press` to its own delivery (the same key hook and the page's
+  `keyDown`). To try by hand: a real window, a page's field, the address field
+  and ⌘K.
+
+### 14.5 Decisions from the interview
+
+| Question | Decision |
+|---|---|
+| Mode and syntax | `imap` for fields and `i`; `map` stays normal mode's mapping |
+| The first `j` | Held back as in Vim, until the next key comes or the timeout (1 s) runs out |
+| Targets | The special keys `<esc>`, `<cr>`, `<tab>` and `<bs>`, and runs of them |
+| Fields | All but the command line (and the mappings field). Also not where Vim keys don't reach at all: the welcome and the veil, popup windows, small windows and the address field raised from another app. |
+
+### 14.6 Later
+
+- `:set timeoutlen`
+- letters and commands as an imap target (`imap <c-k> openTabs`)
+- key targets in normal mode (`map H gT`)

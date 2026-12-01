@@ -91,7 +91,7 @@ struct VimMappingsField: View {
                 .background(Palette.wash, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(alignment: .topLeading) {
                     if text.isEmpty {
-                        Text("\" as Vimium's\nmap <c-d> scrollPageDown\nmap <leader>, settings\nmap <leader>g :open github.com<cr>")
+                        Text("\" as Vimium's\nmap <c-d> scrollPageDown\nmap <leader>, settings\nmap <leader>g :open github.com<cr>\nimap jj <esc>")
                             .font(.system(size: 12, design: .monospaced))
                             .foregroundStyle(Palette.muted)
                             .padding(.horizontal, 11)
@@ -158,6 +158,10 @@ struct VimMappingsField: View {
 /// The mappings' lines in a text view of AppKit's: plain, monospaced, none
 /// of the Mac's substitutions (a "smart" quote is no longer Vim's).
 struct VimMappingsEditor: NSViewRepresentable {
+    /// Its text view's, for Vim keys to know the caret is in it: imap's
+    /// keys aren't pressed in the field they are written in.
+    static let identifier = NSUserInterfaceItemIdentifier("vim.maps")
+
     @Binding var text: String
     @Binding var focused: Bool
     let browser: Browser
@@ -172,6 +176,7 @@ struct VimMappingsEditor: NSViewRepresentable {
         scroll.autohidesScrollers = true
         guard let view = scroll.documentView as? NSTextView else { return scroll }
         view.delegate = context.coordinator
+        view.identifier = VimMappingsEditor.identifier
         view.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         view.textColor = Palette.NS.ink
         view.insertionPointColor = Palette.NS.ink

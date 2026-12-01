@@ -10,37 +10,45 @@ import Foundation
 //                                  line if it is still one of the defaults
 //     map x                        what x does now, in the field
 //     map                          every key (?)
+//     imap jj <esc>                a field's keys (docs/VIM.md 14): jj
+//     iunmap jj                    typed in a field presses Escape
 
 @MainActor
 enum VimMapLine {
     // MARK: running
 
-    static func prepareMap(_ words: String, in browser: Browser) -> VimCommandLine.Prepared {
+    /// map, or with `insert` imap: a field's keys.
+    static func prepareMap(_ words: String, in browser: Browser, insert: Bool = false) -> VimCommandLine.Prepared {
         let parts = words.split(whereSeparator: \.isWhitespace).map(String.init)
         guard let keys = parts.first else { return .success { browser.vim.helping = true } }
         guard parts.count > 1 else {
-            return .failure(.init(now(keys, in: browser), refused: false))
+            return .failure(.init(now(keys, in: browser, insert: insert), refused: false))
         }
-        let line = (["map"] + parts).joined(separator: " ")
+        let line = ([insert ? "imap" : "map"] + parts).joined(separator: " ")
         if let problem = VimMappings(line).problems.first { return .failure(.init(problem.message)) }
         return .success {
             let prefs = browser.prefs
-            prefs.vimMappings = written(without(keys, in: prefs.vimMappings) + [line])
+            prefs.vimMappings = written(without(keys, in: prefs.vimMappings, insert: insert) + [line])
         }
     }
 
-    static func prepareUnmap(_ words: String, in browser: Browser) -> VimCommandLine.Prepared {
+    /// unmap, or with `insert` iunmap.
+    static func prepareUnmap(_ words: String, in browser: Browser, insert: Bool = false) -> VimCommandLine.Prepared {
+        let name = insert ? "iunmap" : "unmap"
         let parts = words.split(whereSeparator: \.isWhitespace).map(String.init)
-        guard parts.count == 1, let keys = parts.first else { return .failure(.init("unmap needs one key: unmap x")) }
-        if let problem = VimMappings("unmap \(keys)").problems.first { return .failure(.init(problem.message)) }
+        guard parts.count == 1, let keys = parts.first else {
+            return .failure(.init(insert ? "iunmap needs one key: iunmap jj" : "unmap needs one key: unmap x"))
+        }
+        if let problem = VimMappings("\(name) \(keys)").problems.first { return .failure(.init(problem.message)) }
         let prefs = browser.prefs
-        guard mapped(keys, in: prefs.vimMappings, prefs: prefs) != nil else {
-            return .failure(.init("\(keys) isn't mapped"))
+        guard mapped(keys, in: prefs.vimMappings, prefs: prefs, insert: insert) != nil else {
+            return .failure(.init("\(keys) isn't mapped" + (insert ? " in a field" : "")))
         }
         return .success {
-            var lines = without(keys, in: prefs.vimMappings)
+            var lines = without(keys, in: prefs.vimMappings, insert: insert)
             // Still one of the defaults with its own lines gone: unmapped.
-            if mapped(keys, in: written(lines), prefs: prefs) != nil { lines.append("unmap \(keys)") }
+            // A field's keys have none.
+            if !insert, mapped(keys, in: written(lines), prefs: prefs) != nil { lines.append("unmap \(keys)") }
             prefs.vimMappings = written(lines)
         }
     }
@@ -49,15 +57,18 @@ enum VimMapLine {
 
     /// The mappings' lines with those for `keys` taken out (map and unmap
     /// lines of the same key, however it was written: <C-D> is <c-d>, and
-    /// <leader> the leader). Comments and the rest stay as they are.
-    static func without(_ keys: String, in text: String) -> [String] {
+    /// <leader> the leader; with `insert`, imap and iunmap lines, so a
+    /// field's jj and the usual keys' jj are each their own). Comments and
+    /// the rest stay as they are.
+    static func without(_ keys: String, in text: String, insert: Bool = false) -> [String] {
         let leader = VimMappings(text).leader
         let wanted = key(keys, leader: leader)
+        let kinds: Set<String> = insert ? ["imap", "inoremap", "iunmap"] : ["map", "unmap"]
         var lines = text.components(separatedBy: .newlines)
         while lines.last?.trimmingCharacters(in: .whitespaces).isEmpty == true { lines.removeLast() }
         return lines.filter { line in
             let words = line.split(whereSeparator: \.isWhitespace).map(String.init)
-            guard words.count >= 2, words[0] == "map" || words[0] == "unmap" else { return true }
+            guard words.count >= 2, kinds.contains(words[0]) else { return true }
             return key(words[1], leader: leader) != wanted
         }
     }
@@ -68,24 +79,26 @@ enum VimMapLine {
         VimMappings.normal(written).replacingOccurrences(of: "<leader>", with: leader)
     }
 
-    /// What `keys` run with these lines over the defaults, if anything.
-    static func mapped(_ keys: String, in text: String, prefs: Preferences) -> VimAction? {
+    /// What `keys` run with these lines over the defaults, if anything;
+    /// with `insert`, what they press in a field.
+    static func mapped(_ keys: String, in text: String, prefs: Preferences, insert: Bool = false) -> VimAction? {
         let mappings = VimMappings(text)
-        return every(text, prefs: prefs)[key(keys, leader: mappings.leader)]
+        return every(text, prefs: prefs, insert: insert)[key(keys, leader: mappings.leader)]
     }
 
     /// Every key these lines over the defaults map, as :map and :unmap
     /// read them: a window's, not a list's (dd lives in a list's keys
     /// alone, and no line maps or unmaps it), so the rows offered are the
     /// keys Return can take.
-    static func every(_ text: String, prefs: Preferences) -> [String: VimAction] {
-        VimMappings(text).applied(to: VimCommand.defaults(column: prefs.sidebar))
+    static func every(_ text: String, prefs: Preferences, insert: Bool = false) -> [String: VimAction] {
+        if insert { return VimMappings(text).insertMap }
+        return VimMappings(text).applied(to: VimCommand.defaults(column: prefs.sidebar))
     }
 
-    private static func now(_ keys: String, in browser: Browser) -> String {
+    private static func now(_ keys: String, in browser: Browser, insert: Bool) -> String {
         let shown = VimKeys.shown(keys)
-        guard let action = mapped(keys, in: browser.prefs.vimMappings, prefs: browser.prefs) else {
-            return "\(shown) isn't mapped"
+        guard let action = mapped(keys, in: browser.prefs.vimMappings, prefs: browser.prefs, insert: insert) else {
+            return "\(shown) isn't mapped" + (insert ? " in a field" : "")
         }
         return "\(shown)  \(action.written)  \(action.title)"
     }
@@ -100,10 +113,16 @@ enum VimMapLine {
     /// The rows for map: the keys mapped now, to map again; once they are
     /// typed, what they can be mapped to (targets), by name or the words
     /// of its title, or, after a :, a line of the command line's.
-    static func mapValues(for line: VimCommandLine.Line, in browser: Browser) -> [Suggestion] {
-        guard lit(line.rest) == 1 else { return keyRows(line, in: browser) }
+    static func mapValues(for line: VimCommandLine.Line, in browser: Browser, insert: Bool = false) -> [Suggestion] {
+        guard lit(line.rest) == 1 else { return keyRows(line, in: browser, insert: insert) }
         let keys = String(line.rest.prefix { !$0.isWhitespace })
         let typed = line.rest.dropFirst(keys.count).trimmingCharacters(in: .whitespaces)
+        if insert {
+            return pressRows(typed).map { row in
+                Suggestion(key: line.head + keys + " " + row.written, title: row.title, url: blank,
+                           kind: .line(shown: row.written, keys: nil, symbol: row.symbol))
+            }
+        }
         let shown = VimKeysShown(browser)
         return rows(typed, in: browser, shown: shown).map { row in
             Suggestion(key: line.head + keys + " " + row.written, title: row.title, url: blank,
@@ -157,11 +176,29 @@ enum VimMapLine {
         }
     }
 
+    /// What imap's keys can press, for what is typed after them: the
+    /// keys written so far, and one more of Escape, Return, Tab and ⌫ that
+    /// the rest begins.
+    static func pressRows(_ typed: String) -> [TargetRow] {
+        // A name half typed (<e) is the start of the next; one whole
+        // (<esc>) is a key already, and the next can be any.
+        let open = typed.lastIndex(of: "<").flatMap { typed[$0...].contains(">") ? nil : String(typed[$0...]) }
+        let whole = open.map { String(typed.dropLast($0.count)) } ?? typed
+        guard case .success(let done) = whole.isEmpty ? .success([]) : VimMappings.pressed(whole) else { return [] }
+        return ["<esc>", "<cr>", "<tab>", "<bs>"]
+            .filter { open == nil || $0.hasPrefix(open!.lowercased()) }
+            .map { key in
+                let all = done + [key]
+                return TargetRow(written: all.joined(), title: VimAction.keys(all).title, keys: nil, symbol: "keyboard")
+            }
+    }
+
     /// The rows for unmap, and for map's keys: the keys mapped now that
-    /// begin with what is typed, and what each runs.
-    static func keyRows(_ line: VimCommandLine.Line, in browser: Browser) -> [Suggestion] {
+    /// begin with what is typed, and what each runs. With `insert`, a
+    /// field's (imap's).
+    static func keyRows(_ line: VimCommandLine.Line, in browser: Browser, insert: Bool = false) -> [Suggestion] {
         let text = browser.prefs.vimMappings
-        return keyRows(line, map: every(text, prefs: browser.prefs), leader: VimMappings(text).leader)
+        return keyRows(line, map: every(text, prefs: browser.prefs, insert: insert), leader: VimMappings(text).leader)
     }
 
     static func keyRows(_ line: VimCommandLine.Line, map: [String: VimAction], leader: String) -> [Suggestion] {
@@ -197,21 +234,23 @@ enum VimMapLine {
     }
 
     /// What the keys typed do now, or what the command typed does.
-    static func detail(for line: VimCommandLine.Line, unmapping: Bool, in browser: Browser) -> String? {
+    static func detail(for line: VimCommandLine.Line, unmapping: Bool, insert: Bool = false,
+                       in browser: Browser) -> String? {
         let parts = line.words.split(whereSeparator: \.isWhitespace).map(String.init)
         guard let keys = parts.first else { return nil }
-        if !unmapping, parts.count > 1, let action = target(line.words.dropFirst(keys.count)) {
+        if !unmapping, parts.count > 1, let action = target(line.words.dropFirst(keys.count), insert: insert) {
             return "\(VimKeys.shown(keys)): \(action.title)"
         }
-        guard let action = mapped(keys, in: browser.prefs.vimMappings, prefs: browser.prefs) else {
-            return "\(VimKeys.shown(keys)) isn't mapped now"
+        guard let action = mapped(keys, in: browser.prefs.vimMappings, prefs: browser.prefs, insert: insert) else {
+            return "\(VimKeys.shown(keys)) isn't mapped now" + (insert ? " in a field" : "")
         }
         return "\(VimKeys.shown(keys)) is \(action.written) now: \(action.title)"
     }
 
     /// What the words after the keys map them to, if they make sense yet.
-    static func target(_ words: Substring) -> VimAction? {
+    static func target(_ words: Substring, insert: Bool = false) -> VimAction? {
         let written = words.trimmingCharacters(in: .whitespaces)
+        if insert { return try? VimMappings.pressed(written).map(VimAction.keys).get() }
         if written.hasPrefix(":") { return try? VimMappings.line(written).get() }
         return VimMappings.action(written)
     }
@@ -273,6 +312,14 @@ extension VimMapLine {
             return done(rows, typed)
         }
         switch first {
+        case "imap" where index >= 2, "inoremap" where index >= 2:
+            // What follows the keys: the keys they press, until they are
+            // keys it can press.
+            guard index == 2, !typed.isEmpty ? (try? VimMappings.pressed(typed).get()) == nil : true else { return nil }
+            let rows = pressRows(typed).map {
+                FieldRow(insert: $0.written, shown: $0.written, title: $0.title, keys: nil, symbol: $0.symbol)
+            }
+            return done(rows, typed)
         case "map" where index >= 2:
             // What follows the keys, to the caret: a name, or a line up to
             // the space after its command's name.
@@ -285,8 +332,8 @@ extension VimMapLine {
                 FieldRow(insert: $0.written, shown: $0.written, title: $0.title, keys: $0.keys, symbol: $0.symbol)
             }
             return done(rows, target)
-        case "unmap" where index == 1:
-            let map = every(text, prefs: browser.prefs)
+        case "unmap" where index == 1, "iunmap" where index == 1:
+            let map = every(text, prefs: browser.prefs, insert: first == "iunmap")
             let leader = VimMappings(text).leader
             let rows = map.keys.filter { begins($0, with: typed, leader: leader) }
                 .sorted { ($0.count, $0) < ($1.count, $1) }
@@ -303,6 +350,8 @@ extension VimMapLine {
     private static let lineKinds: [FieldRow] = [
         FieldRow(insert: "map ", shown: "map", title: "Map keys to a command: map <keys> <command>", keys: nil, symbol: "keyboard"),
         FieldRow(insert: "unmap ", shown: "unmap", title: "Take keys away: unmap <keys>", keys: nil, symbol: "keyboard"),
+        FieldRow(insert: "imap ", shown: "imap", title: "Keys typed in a field press others: imap jj <esc>", keys: nil, symbol: "keyboard"),
+        FieldRow(insert: "iunmap ", shown: "iunmap", title: "Take a field's keys away: iunmap <keys>", keys: nil, symbol: "keyboard"),
         FieldRow(insert: "unmapAll", shown: "unmapAll", title: "Take every key away, the usual ones too", keys: nil, symbol: "keyboard"),
         FieldRow(insert: "let mapleader = \",\"", shown: "let mapleader", title: "Make another key the leader", keys: nil, symbol: "keyboard"),
     ]
