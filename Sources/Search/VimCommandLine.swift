@@ -44,12 +44,20 @@ enum VimCommandLine {
         case mapping
         /// Keys mapped now (unmap).
         case mapped
+        /// A field's keys, then the keys they press (imap).
+        case insertMapping
+        /// A field's keys mapped now (iunmap).
+        case insertMapped
+
+        var mapsKeys: Bool { [.mapping, .mapped, .insertMapping, .insertMapped].contains(self) }
+        var unmaps: Bool { self == .mapped || self == .insertMapped }
+        var inField: Bool { self == .insertMapping || self == .insertMapped }
 
         /// What it is called in the form and when it is missing.
         var noun: String {
             switch self {
             case .pageOrSetting: "page|setting"
-            case .mapping, .mapped: "keys"
+            case .mapping, .mapped, .insertMapping, .insertMapped: "keys"
             default: rawValue
             }
         }
@@ -92,6 +100,7 @@ enum VimCommandLine {
             switch param {
             case .setting: return ["{setting}[=value]…"]
             case .mapping: return ["[keys]", "[command]"]
+            case .insertMapping: return ["[keys]", "[keys]"]
             default: return [optional ? "[\(param.noun)]" : "{\(param.noun)}"]
             }
         }
@@ -173,6 +182,13 @@ enum VimCommandLine {
         },
         Command(name: "unmap", aliases: ["nunmap"], title: "Unmap keys, in Vim keys' mappings", param: .mapped) { browser, words in
             VimMapLine.prepareUnmap(words, in: browser)
+        },
+        Command(name: "imap", aliases: ["inoremap"], title: "Map keys typed in a field to Escape, Return, Tab or ⌫",
+                param: .insertMapping, optional: true) { browser, words in
+            VimMapLine.prepareMap(words, in: browser, insert: true)
+        },
+        Command(name: "iunmap", title: "Unmap a field's keys, in Vim keys' mappings", param: .insertMapped) { browser, words in
+            VimMapLine.prepareUnmap(words, in: browser, insert: true)
         },
         Command(name: "help", aliases: ["h"], title: "Show the keys, or what a command takes", param: .command,
                 optional: true, vim: .showHelp) { browser, words in
@@ -310,10 +326,11 @@ enum VimCommandLine {
         if command.param == .setting, let detail = VimSet.detail(for: line.rest, in: browser) {
             shown = VimCommandHint(name: shown.name, params: shown.params, lit: shown.lit, detail: detail)
         }
-        if command.param == .mapping || command.param == .mapped {
-            let detail = VimMapLine.detail(for: line, unmapping: command.param == .mapped, in: browser) ?? command.title
+        if let param = command.param, param.mapsKeys {
+            let detail = VimMapLine.detail(for: line, unmapping: param.unmaps, insert: param.inField, in: browser)
+                ?? command.title
             shown = VimCommandHint(name: shown.name, params: shown.params,
-                                   lit: command.param == .mapping ? VimMapLine.lit(line.rest) : 0, detail: detail)
+                                   lit: param.unmaps ? 0 : VimMapLine.lit(line.rest), detail: detail)
         }
         guard let param = command.param else {
             return Answer(hint: shown, note: line.words.isEmpty ? nil : "\(command.name) takes nothing after it")
@@ -393,10 +410,10 @@ enum VimCommandLine {
             return named + VimSet.found(typed, wordsToo: named.isEmpty).map { row($0.id, $0.title, symbol: $0.icon) }
         case .setting:
             return VimSet.values(for: line.rest, head: line.head, in: browser)
-        case .mapping:
-            return VimMapLine.mapValues(for: line, in: browser)
-        case .mapped:
-            return VimMapLine.keyRows(line, in: browser)
+        case .mapping, .insertMapping:
+            return VimMapLine.mapValues(for: line, in: browser, insert: param == .insertMapping)
+        case .mapped, .insertMapped:
+            return VimMapLine.keyRows(line, in: browser, insert: param == .insertMapped)
         case .command:
             let keys = VimKeysShown(browser)
             return (typed.isEmpty ? Array(own.filter { $0.available(browser) }) : named(typed, in: browser)).map {
@@ -542,7 +559,7 @@ struct VimKeysShown {
                 let line = VimCommandLine.read(text)
                 guard line.words.isEmpty, let name = VimCommandLine.known(line.name)?.name else { continue }
                 if shorter(keys, than: lines[name]) { lines[name] = keys }
-            case .line:
+            case .line, .keys:
                 continue
             }
         }

@@ -196,12 +196,15 @@ enum VimCommand: String, CaseIterable {
 /// (VimCommandLine.swift). A line is mapped by its command's name alone
 /// (map <leader>, settings) or as Vim writes one, the : and all
 /// (map <leader>g :open github.com<cr>): without its <cr>, the command line
-/// comes up with the line in it, for the rest to be typed.
+/// comes up with the line in it, for the rest to be typed. In a field (imap,
+/// docs/VIM.md 14) keys press other keys: imap jj <esc>.
 enum VimAction: Hashable {
     case command(VimCommand)
     /// The line without its :, run as Return runs it, or, `run` false,
     /// put in the command line.
     case line(String, run: Bool)
+    /// Keys pressed as if typed, each as written (<esc>): imap's.
+    case keys([String])
 
     var command: VimCommand? {
         if case .command(let command) = self { return command }
@@ -217,6 +220,8 @@ enum VimAction: Hashable {
         switch self {
         case .command(let command):
             return command.rawValue
+        case .keys(let keys):
+            return keys.joined()
         case .line(let text, let run):
             if run, !text.contains(where: \.isWhitespace), !text.isEmpty { return text }
             // Spaces at the end would be lost from the line: as Vim writes them.
@@ -232,6 +237,8 @@ enum VimAction: Hashable {
         switch self {
         case .command(let command):
             return command.title
+        case .keys(let keys):
+            return "Press " + keys.map { VimMappings.pressable[$0] ?? $0 }.joined(separator: " ")
         case .line(let text, let run):
             let line = VimCommandLine.read(text)
             guard run, line.words.isEmpty, let command = VimCommandLine.known(line.name) else {
@@ -251,11 +258,14 @@ enum VimAction: Hashable {
 ///     unmapAll
 ///     let mapleader = ","
 ///     map <leader>x removeTab
+///     imap jj <esc>
+///     iunmap jj
 ///
 /// A command is named as Vimium names it, or as the command line does
 /// (settings, view.reader), or written as Vim's line (:open github.com<cr>).
 /// A key is a run of the characters it types, ⌃ and a letter written <c-d>,
-/// Space <space>, the leader <leader>; ⌥ and ⌘ aren't Vim's here.
+/// Space <space>, the leader <leader>; ⌥ and ⌘ aren't Vim's here. imap's
+/// keys are a field's: typed there, they press Escape, Return, Tab or ⌫.
 struct VimMappings: Equatable {
     struct Problem: Equatable {
         /// From 1, as the field shows its lines.
@@ -268,6 +278,9 @@ struct VimMappings: Equatable {
         case map(String, VimAction)
         case unmap(String)
         case unmapAll
+        /// imap and iunmap: a field's keys, pressing others (.keys).
+        case imap(String, VimAction)
+        case iunmap(String)
         /// let mapleader = "…": the key, as a key is written (<space>).
         case leader(String)
     }
@@ -305,9 +318,24 @@ struct VimMappings: Equatable {
             }
             guard words.count == 3 else { return "Options after a command (count=…) aren't read here" }
             guard let action = VimMappings.action(words[2]) else {
+                if case .success = VimMappings.pressed(words[2]) {
+                    return "Keys pressing keys go in a field's mappings: imap \(words[1]) \(words[2])"
+                }
                 return "No command \(words[2]) here: ? lists them, and Tab in :map completes them"
             }
             changes.append(.map(words[1], action))
+        case "imap", "inoremap":
+            guard words.count >= 3 else { return "imap needs keys and the keys they press: imap jj <esc>" }
+            if let problem = VimMappings.check(words[1]) { return problem }
+            guard words.count == 3 else { return VimMappings.pressing }
+            switch VimMappings.pressed(words[2]) {
+            case .success(let keys): changes.append(.imap(words[1], .keys(keys)))
+            case .failure(let problem): return problem.message
+            }
+        case "iunmap":
+            guard words.count == 2 else { return "iunmap needs one key: iunmap jj" }
+            if let problem = VimMappings.check(words[1]) { return problem }
+            changes.append(.iunmap(words[1]))
         case "unmap":
             guard words.count == 2 else { return "unmap needs one key: unmap x" }
             if let problem = VimMappings.check(words[1]) { return problem }
@@ -316,7 +344,7 @@ struct VimMappings: Equatable {
             guard words.count == 1 else { return "unmapAll takes nothing after it" }
             changes.append(.unmapAll)
         default:
-            return "Lines start with map, unmap or unmapAll"
+            return "Lines start with map, imap, unmap, iunmap or unmapAll"
         }
         return nil
     }
@@ -372,6 +400,27 @@ struct VimMappings: Equatable {
     }
 
     struct LineProblem: Error, Equatable { let message: String }
+
+    /// The keys imap can press, as written, and what they are called.
+    static let pressable: [String: String] = ["<esc>": "Escape", "<cr>": "Return", "<tab>": "Tab", "<bs>": "Delete"]
+    /// Other names Vim has for them.
+    private static let pressedAlias: [String: String] = [
+        "<enter>": "<cr>", "<return>": "<cr>", "<backspace>": "<bs>", "<escape>": "<esc>",
+    ]
+    static let pressing = "imap presses keys: <esc>, <cr>, <tab>, <bs>"
+
+    /// What imap's keys press, as written (<esc>, <Esc><Esc>): one or more
+    /// of Escape, Return, Tab and ⌫, each by its name in lower case.
+    static func pressed(_ written: String) -> Result<[String], LineProblem> {
+        let keys = keys(written).map { key in
+            let name = key.lowercased()
+            return pressedAlias[name] ?? name
+        }
+        guard !keys.isEmpty, keys.allSatisfy({ pressable[$0] != nil }) else {
+            return .failure(LineProblem(message: pressing))
+        }
+        return .success(keys)
+    }
 
     /// A line of the command line's as Vim's mappings write it: its :,
     /// Space within it as <space> where it would be lost (at the end), and
@@ -449,7 +498,25 @@ struct VimMappings: Equatable {
             case .map(let keys, let action): map[key(keys)] = action
             case .unmap(let keys): map[key(keys)] = nil
             case .unmapAll: map = [:]
-            case .leader: break
+            case .leader, .imap, .iunmap: break
+            }
+        }
+        return map
+    }
+
+    /// A field's keys (imap), every <leader> the leader. None of their own
+    /// until a line maps them, and unmapAll is the usual keys' alone.
+    var insertMap: [String: VimAction] {
+        let leader = leader
+        func key(_ written: String) -> String {
+            VimMappings.normal(written).replacingOccurrences(of: "<leader>", with: leader)
+        }
+        var map: [String: VimAction] = [:]
+        for change in changes {
+            switch change {
+            case .imap(let keys, let action): map[key(keys)] = action
+            case .iunmap(let keys): map[key(keys)] = nil
+            case .map, .unmap, .unmapAll, .leader: break
             }
         }
         return map
@@ -479,6 +546,9 @@ struct VimSequence {
 
     /// The keys typed so far as written, for the badge.
     var typed: String { keys.joined() }
+    /// The keys the last key made Vim forget (the g of gx): a field's held
+    /// keys (imap) go on to it when they are.
+    private(set) var dropped: [String] = []
 
     init(map: [String: VimAction]) {
         self.map = map
@@ -498,6 +568,11 @@ struct VimSequence {
     func begins(with key: String) -> Bool { keys.first == key }
 
     mutating func feed(_ key: String) -> Outcome {
+        dropped = []
+        return step(key)
+    }
+
+    private mutating func step(_ key: String) -> Outcome {
         let typed = keys + [key]
         if let command = split[typed] {
             keys = []
@@ -510,11 +585,15 @@ struct VimSequence {
         // g then something that follows no g: forget the g, and the key
         // counts on its own, as it does in Vimium.
         guard !keys.isEmpty else { return .pass }
+        dropped = keys
         keys = []
-        return feed(key)
+        return step(key)
     }
 
-    mutating func reset() { keys = [] }
+    mutating func reset() {
+        keys = []
+        dropped = []
+    }
 }
 
 @MainActor
@@ -639,6 +718,23 @@ final class VimKeys: ObservableObject {
     /// The key that ended the last longer key (the n of gn) and what it
     /// ran: held down, its repeats are that command's, not the key's alone.
     private var held: (code: UInt16, action: VimAction)?
+    /// A field's keys (imap, docs/VIM.md 14), in a sequence of their own.
+    private var insertSequence = VimSequence(map: [String: VimAction]())
+    /// The keys of a longer imap key typed so far (the first j of jj): kept
+    /// from the field until the next key says whether they are that key.
+    private var heldBack: [NSEvent] = []
+    private var heldExpiry: DispatchWorkItem?
+    /// A held key on its way to its field, not to be held again.
+    private var resending = false
+    /// How a held key reaches its field, and how the keys imap presses are
+    /// pressed: as if typed, so Escape is every Escape it ever was (the
+    /// box let go of, i ended, the address field put away). Swapped in the
+    /// tests.
+    var resend: (NSEvent) -> Void = { event in event.window?.sendEvent(event) }
+    var press: ([NSEvent]) -> Void = { events in
+        // At the head of the queue, so a key typed after them comes after.
+        for event in events.reversed() { NSApp.postEvent(event, atStart: true) }
+    }
     /// A space coming in while the tab list has the keys (relight).
     private var arrivals: AnyCancellable?
     /// The tab in front changing, for <leader><leader>.
@@ -685,6 +781,12 @@ final class VimKeys: ObservableObject {
         if let popover { return popover }
         guard let id = browser?.activeID, browser?.peekInFront != true else { return nil }
         return lists.allObjects.first { $0.tab == id }
+    }
+
+    /// A field's keys as the mappings have them (imap), for the list of keys.
+    var insertMap: [String: VimAction] {
+        guard let browser else { return [:] }
+        return VimMappings(browser.prefs.vimMappings).insertMap
     }
 
     /// Whether the page in front has every key (i).
@@ -737,18 +839,13 @@ final class VimKeys: ObservableObject {
         guard let browser else { return false }
         if !event.isARepeat { held = nil }
         let name = VimKeys.name(of: event)
-        let rows = list?.remove != nil
-        let written = browser.prefs.vimMappings
-        if !built || browser.prefs.sidebar != column || rows != removable || written != mapped {
-            built = true
-            column = browser.prefs.sidebar
-            removable = rows
-            mapped = written
-            let mappings = VimMappings(written)
-            sequence = VimSequence(map: mappings.applied(to: VimCommand.defaults(column: column, rows: rows)))
-            leader = mappings.leader
-            spaceLeads = sequence.map.keys.contains { VimMappings.keys($0).first == "<space>" }
-            clear()
+        build(browser)
+        // A field's own keys (imap), before anything else reads the key:
+        // the caret is in a field, or the page has every key (i).
+        if typing || inserting {
+            if fieldKey(event, name: name, in: browser) { return true }
+        } else {
+            letGoHeld()
         }
         // ⌃J and the rest in a list's field: before everything, since the
         // caret is in a field and every other key is the field's.
@@ -842,6 +939,114 @@ final class VimKeys: ObservableObject {
             run(action, in: browser, repeating: event.isARepeat)
             return true
         }
+    }
+
+    /// The keys as the mappings and the window have them now: read again
+    /// when the mappings, the tabs' column or the list in front changed.
+    private func build(_ browser: Browser) {
+        let rows = list?.remove != nil
+        let written = browser.prefs.vimMappings
+        guard !built || browser.prefs.sidebar != column || rows != removable || written != mapped else { return }
+        built = true
+        column = browser.prefs.sidebar
+        removable = rows
+        mapped = written
+        let mappings = VimMappings(written)
+        sequence = VimSequence(map: mappings.applied(to: VimCommand.defaults(column: column, rows: rows)))
+        leader = mappings.leader
+        spaceLeads = sequence.map.keys.contains { VimMappings.keys($0).first == "<space>" }
+        clear()
+        letGoHeld()
+        insertSequence = VimSequence(map: mappings.insertMap)
+    }
+
+    // MARK: a field's keys (imap)
+
+    /// A key typed into a field where Vim's own keys don't listen (the
+    /// address in the tab itself): imap's keys alone.
+    func typeKey(_ event: NSEvent) -> Bool {
+        guard let browser else { return false }
+        build(browser)
+        return fieldKey(event, name: VimKeys.name(of: event), in: browser)
+    }
+
+    /// A key typed in a field, or into a page in i, as imap has it: the
+    /// start of a longer key is held back from the field (the first j of
+    /// jj) until the next key says whether it is that key, or a second has
+    /// gone by; the whole key presses what it is mapped to in their place.
+    /// Not in the command line, nor in the mappings' own field, where
+    /// imap jj <esc> is written. True when the key was taken.
+    private func fieldKey(_ event: NSEvent, name: String?, in browser: Browser) -> Bool {
+        if resending { return false }
+        guard !insertSequence.map.isEmpty, !browser.commanding, !VimKeys.writesMappings(event),
+              let name, !event.isARepeat, !VimKeys.composing(event)
+        else {
+            letGoHeld()
+            return false
+        }
+        let outcome = insertSequence.feed(name)
+        // The keys held were no start of this one: into the field first.
+        if !insertSequence.dropped.isEmpty { resendHeld() }
+        switch outcome {
+        case .pass:
+            return false
+        case .pending:
+            heldBack.append(event)
+            heldExpiry?.cancel()
+            let work = DispatchWorkItem { [weak self] in self?.letGoHeld() }
+            heldExpiry = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
+            return true
+        case .run(let action):
+            heldExpiry?.cancel()
+            heldBack = []
+            if case .keys(let keys) = action { press(VimKeys.events(keys, like: event)) }
+            return true
+        }
+    }
+
+    /// The keys held back go on into their field, as typed: the next key
+    /// was none of imap's, a second went by, or the window was clicked.
+    func letGoHeld() {
+        insertSequence.reset()
+        resendHeld()
+    }
+
+    private func resendHeld() {
+        heldExpiry?.cancel()
+        heldExpiry = nil
+        guard !heldBack.isEmpty else { return }
+        let events = heldBack
+        heldBack = []
+        resending = true
+        events.forEach(resend)
+        resending = false
+    }
+
+    /// The keys imap presses (<esc>, <cr>, <tab>, <bs>), down and up, for
+    /// the window `event` was typed in.
+    static func events(_ keys: [String], like event: NSEvent) -> [NSEvent] {
+        let codes: [String: (UInt16, String)] = [
+            "<esc>": (53, "\u{1b}"), "<cr>": (36, "\r"), "<tab>": (48, "\t"), "<bs>": (51, "\u{7f}"),
+        ]
+        return keys.compactMap { codes[$0] }.flatMap { code, characters in
+            [NSEvent.EventType.keyDown, .keyUp].compactMap { type in
+                NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: event.timestamp,
+                                 windowNumber: event.windowNumber, context: nil, characters: characters,
+                                 charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
+            }
+        }
+    }
+
+    /// A word being composed (Japanese, a dead key's accent): its keys are
+    /// its own.
+    private static func composing(_ event: NSEvent) -> Bool {
+        (event.window?.firstResponder as AnyObject as? NSTextInputClient)?.hasMarkedText() == true
+    }
+
+    /// The caret in Settings › Vim keys › Custom key mappings.
+    private static func writesMappings(_ event: NSEvent) -> Bool {
+        (event.window?.firstResponder as? NSView)?.identifier == VimMappingsEditor.identifier
     }
 
     /// Every command, as Settings › Vim keys › Show all commands lists
@@ -992,6 +1197,8 @@ final class VimKeys: ObservableObject {
         switch action {
         case .command(let command): run(command, in: browser, repeating: repeating)
         case .line(let text, let run): runLine(text, run: run, in: browser)
+        // A field's alone (fieldKey): no key of Vim's own presses keys.
+        case .keys: break
         }
     }
 
@@ -1842,7 +2049,7 @@ struct VimLayer: View {
             // Above the cover: Settings › Vim keys › Show can bring it up
             // while a leader's panel is.
             if vim.helping {
-                VimHelp(vim: vim, map: vim.map) { vim.helping = false }
+                VimHelp(vim: vim, map: vim.map, insert: vim.insertMap) { vim.helping = false }
                     .transition(.opacity)
             }
             if let words = badge {
@@ -1887,6 +2094,8 @@ struct VimLayer: View {
 struct VimHelp: View {
     @ObservedObject var vim: VimKeys
     let map: [String: VimAction]
+    /// A field's keys (imap): a group of their own, while there are any.
+    var insert: [String: VimAction] = [:]
     let close: () -> Void
 
     var body: some View {
@@ -1963,7 +2172,8 @@ struct VimHelp: View {
         // side while the window has room, else in rows of fewer.
         // Keys mapped to lines go with Other, rather than a group of their
         // own that would be a row of the grid more, past the window's foot.
-        let groups = VimCommand.Group.allCases.map { ($0.rawValue, rows($0) + ($0 == .other ? lines : [])) }
+        let groups = (VimCommand.Group.allCases.map { ($0.rawValue, rows($0) + ($0 == .other ? lines : [])) }
+            + [("In a field", fieldRows)])
             .filter { !$0.1.isEmpty }
         return VStack(alignment: .leading, spacing: 14) {
             ViewThatFits(in: .horizontal) {
@@ -2018,6 +2228,12 @@ struct VimHelp: View {
         .sorted { ($0.keys.count, $0.keys) < ($1.keys.count, $1.keys) }
     }
 
+    /// Keys typed in a field (imap jj <esc>), and what they press.
+    private var fieldRows: [KeyRow] {
+        insert.map { KeyRow(keys: VimKeys.shown($0.key), title: $0.value.title) }
+            .sorted { ($0.keys.count, $0.keys) < ($1.keys.count, $1.keys) }
+    }
+
     // MARK: the commands
 
     /// A command keys can be mapped to: its name as a line of the mappings
@@ -2052,6 +2268,7 @@ struct VimHelp: View {
             let name: String? = switch action {
             case .command(let command): command.rawValue
             case .line(let text, _): VimCommandLine.known(VimCommandLine.read(text).name)?.name
+            case .keys: nil
             }
             let target = name.flatMap { name in VimMapLine.targets.first { $0.name == name } }
             if let target {

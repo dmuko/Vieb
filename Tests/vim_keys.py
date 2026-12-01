@@ -9,7 +9,8 @@ then to the page if nothing took them.
 Off (as it ships), j is the page's. On: j/d/G/gg scroll the page, K and J
 change tabs (J the tab below in a column, K the one to the right across the top), / opens the find bar, i hands every key to the page until
 Escape, a box with the caret keeps every key and Escape lets it go, ? lists
-the keys. f and F hint links, gi types in a field. o and ge raise the
+the keys. imap jj <esc> makes jj in a box, in i and in the address field
+Escape. f and F hint links, gi types in a field. o and ge raise the
 address field, T ⌘K's, b and B one of bookmarks alone, and ⌃J/⌃K walk its
 list. gs puts the keys in the tab list: j walks it, p pins, x closes,
 Return picks, Escape leaves. gn and gp change spaces, and so do h and l
@@ -158,6 +159,31 @@ try:
     t.ok("Escape lets the box go", left["taken"] and sv.ev(a, "document.activeElement.id") != "f",
          (left, sv.ev(a, "document.activeElement.id")))
     t.ok("and j is Vim's again", key("j")["taken"] is True)
+
+    # imap jj <esc> (docs/VIM.md 14): typed in a box, jj lets it go as
+    # Escape would. The first j waits for the next key, or a second.
+    sv.cmd({"do": "settings", "set": "vim.maps", "value": "imap jj <esc>"}); time.sleep(0.5)
+    def value(): return sv.ev(a, "document.getElementById('f').value")
+    def boxed(): return sv.ev(a, "document.activeElement.id")
+    sv.ev(a, "var f = document.getElementById('f'); f.value = ''; f.focus(); true"); time.sleep(0.5)
+    # Read at once: after a second the j goes in anyway.
+    held = key("j", settle=0)
+    t.ok("imap: in a box, a j that may be jj's is held", held["taken"] is True and value() == "", (held, value()))
+    key("x")
+    t.ok("imap: x after it, the j first, then x", value() == "jx", value())
+    key("j"); key("j", settle=0.8)
+    t.ok("imap: jj lets the box go, as Escape does, and types nothing", boxed() != "f" and value() == "jx", (boxed(), value()))
+    t.ok("imap: and j is Vim's again", key("j")["taken"] is True)
+    sv.ev(a, "document.getElementById('f').focus(); true"); time.sleep(0.5)
+    key("j", settle=1.5)
+    t.ok("imap: a j let be goes in after a second", value() == "jxj", value())
+    key(ESC, settle=0.8)
+    key("i"); key("j"); ended = key("j", settle=0.8)
+    t.ok("imap: in i, jj ends it", ended["inserting"] is False, ended)
+    key("o", settle=0.8)
+    key("j"); shut = key("j", settle=0.8)
+    t.ok("imap: in the address field, jj puts it away", shut["editing"] is False, shut)
+    sv.cmd({"do": "settings", "set": "vim.maps", "value": ""}); time.sleep(0.5)
 
     # The list of keys.
     t.ok("? lists the keys", key("?", mods=["shift"], ignoring="+")["helping"] is True)

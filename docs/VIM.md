@@ -1193,3 +1193,113 @@ kursorin rivin jatkoista (`VimMapLine.complete`):
   kirjoittaa rivin ja `␣,` avaa Asetukset, `:open<space>` jää
   komentoriville, `:tabnew<cr>` ajaa, `?` + `read` löytää `reader`in.
 
+
+## 14. Kentän kartoitukset: `imap jj <esc>` (vaihe 15)
+
+Tila: **toteutettu** · 2026-12-01 · haara `vim-imap` ·
+haastattelun päätökset kohdassa 14.5
+
+Kartoitusten kohde voi nyt olla myös näppäinpainallus. Vimin tapaan ne
+kirjoitetaan omalle `imap`-rivilleen. Rivi pätee tekstikentissä ja `i`-tilassa:
+
+```
+imap jj <esc>          kentässä tai i-tilassa jj painaa Escin
+inoremap jk <esc>      sama kuin imap (kartoitukset eivät ole rekursiivisia)
+imap <c-l> <tab>
+imap ;; <esc><cr>
+iunmap jj
+```
+
+### 14.1 Rivit
+
+- **Vasen puoli** on kuten `map`issa: merkit, `<c-x>`, `<space>` ja `<leader>`.
+  `<esc>` on edelleen virhe ("Escape stays Escape").
+- **Oikea puoli** on yksi tai useampi näppäimistä `<esc>`, `<cr>`, `<tab>` ja
+  `<bs>`. Vimin muut nimet käyvät myös: `<Esc>`, `<enter>`, `<return>`,
+  `<backspace>` ja `<escape>`. Mikä tahansa muu tuottaa virheen
+  "imap presses keys: <esc>, <cr>, <tab>, <bs>".
+- `map jj <esc>` on virhe ("Keys pressing keys go in a field's mappings:
+  imap jj <esc>"). `map` pysyy normal-tilan kartoituksena.
+- **Oletuksia ei ole.** `unmapAll` koskee vain normal-tilan näppäimiä, eikä
+  `iunmap` kirjoita `iunmap`-riviä, koska kumottavaa oletusta ei ole.
+- **Malli:** `VimMappings.Change.imap` ja `.iunmap`, `VimMappings.insertMap`
+  (leader korvattuna) sekä kohde `VimAction.keys([String])`
+  ("Press Escape").
+
+### 14.2 Kentässä
+
+Insert-kartoitukset käsitellään `VimKeys.take`ssa ensimmäisenä, kun kursori on
+kentässä tai `i`-tila on päällä (`fieldKey`). Niillä on oma `VimSequence`.
+
+| Tilanne | Mitä tapahtuu |
+|---|---|
+| `j`, joka voi aloittaa `jj`:n | pidätetään, kenttä ei näe sitä |
+| toinen `j` | pidätetty heitetään pois, Esc painetaan |
+| `x` pidätetyn perään | pidätetty `j` kenttään ensin, sitten `x` |
+| `jjk`, kun kartoitus on `jk` | ensimmäinen `j` kenttään, toinen pidätetään |
+| sekunti ilman näppäintä | pidätetty kenttään |
+| klikkaus ikkunassa, ⌘-näppäin, pidetty näppäin, kesken oleva kirjoitus (IME, kuollut näppäin) | pidätetty kenttään, näppäin jatkaa kuten ennen |
+
+- Pidätetty näppäin lähetetään kenttään ikkunan kautta (`window.sendEvent`,
+  `VimKeys.resend`), monitorin ohi.
+- Painetut näppäimet lähetetään AppKitin jonon alkuun (`NSApp.postEvent`,
+  `VimKeys.press`, `VimKeys.events`). Ne kulkevat siis koko näppäinketjun
+  läpi kuten oikea painallus: Esc sumentaa sivun kentän (`leaveField`),
+  lopettaa `i`-tilan ja sulkee osoitekentän tai ⌘K:n. Rinnakkaista logiikkaa
+  ei ole.
+- Ei voimassa komentorivillä (`browser.commanding`), eikä kartoituskentässä
+  (`VimMappingsEditor.identifier`), jossa `imap jj <esc>` kirjoitetaan.
+- Vim ei kuuntele välilehden omaa osoitekenttää (`editingTab`), joten
+  `ContentView.take` kysyy kentän näppäimet siellä erikseen
+  (`VimKeys.typeKey`).
+- `VimSequence.dropped` kertoo, mitkä näppäimet viimeisin näppäin unohti.
+  Ne ovat pidätetyt, ja ne lähetetään kenttään ennen uutta.
+
+### 14.3 Täydennys ja ohje
+
+- **Komentorivi:** `:imap` (alias `:inoremap`) ja `:iunmap`, `VimCommandLine.Param`
+  `.insertMapping` ja `.insertMapped`. Näppäinten jälkeen lista näyttää
+  `<esc>`, `<cr>`, `<tab>` ja `<bs>` (`VimMapLine.pressRows`), ja `:iunmap`
+  näyttää kentän kartoitetut näppäimet. `:imap jj` kertoo, mitä `jj` painaa.
+  `:map`/`:unmap` ja `:imap`/`:iunmap` eivät poista toistensa rivejä.
+- **Kartoituskenttä:** ensimmäisen sanan listaan tulevat `imap` ja `iunmap`.
+  `imap`in näppäinten jälkeen tulevat painettavat näppäimet, ja `iunmap`in
+  jälkeen kartoitetut näppäimet. Paikkamerkissä on rivi `imap jj <esc>`.
+- **`?`-ohje:** Keys-näkymään tulee ryhmä **In a field**, kun imap-rivejä on.
+- **SettingsIndex:** hakusanat `imap`, `iunmap`, `inoremap`, `jj` ja `escape`.
+
+### 14.4 Testit
+
+- **VimFieldKeysTests:**
+  - rivit, virheet, leader ja `unmapAll`
+  - komentorivi ja rivien erillisyys `map`ista
+  - täydennys
+  - kentässä `jj` → Esc, `jx` → `j` ja `x`, `jjk` → `j` ja Esc
+  - aikakatkaisu, klikkaus, ⌘ ja pidetty näppäin
+  - `i`-tila, normal-tila ja ilman kartoituksia
+- **vim_keys.py:** sivun kentässä
+  - `j` pidätetään
+  - `jx` kirjoittaa `jx`
+  - `jj` sumentaa kentän kirjoittamatta mitään
+  - yksittäinen `j` menee kenttään sekunnin päästä
+  - `i`-tilassa `jj` lopettaa sen
+  - osoitekentässä `jj` sulkee sen
+- **Bench:** piilotetulla probe-ikkunalla ei ole näppäinfokusta, joten
+  `vimkey` kytkee `resend`in ja `press`in omaan toimitukseensa (sama
+  näppäinkoukku ja sivun `keyDown`). Käsin kokeiltava: oikea ikkuna, sivun
+  kenttä, osoitekenttä ja ⌘K.
+
+### 14.5 Haastattelun päätökset
+
+| Kysymys | Päätös |
+|---|---|
+| Tila ja syntaksi | `imap` kentille ja `i`-tilalle, `map` pysyy normal-tilan kartoituksena |
+| Ensimmäinen `j` | Pidätetään kuten Vimissä, kunnes seuraava näppäin tulee tai aikakatkaisu (1 s) umpeutuu |
+| Kohteet | Erikoisnäppäimet `<esc>`, `<cr>`, `<tab>` ja `<bs>` sekä niiden sarjat |
+| Kentät | Kaikki paitsi komentorivi (ja kartoituskenttä) |
+
+### 14.6 Myöhemmin
+
+- `:set timeoutlen`
+- kirjaimet ja komennot imap-kohteena (`imap <c-k> openTabs`)
+- normal-tilan näppäinkohteet (`map H gT`)

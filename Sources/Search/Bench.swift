@@ -3624,16 +3624,35 @@ final class Bench {
                 characters: chars, charactersIgnoringModifiers: request["ignoring"] as? String ?? chars,
                 isARepeat: request["repeat"] as? Bool == true, keyCode: UInt16(code)
             ) else { answer(["error": "no event"]); return }
-            let taken = ContentView.keyHooks[ObjectIdentifier(browser)]?(event) == nil
-            if !taken, let web, window.firstResponder === web {
-                web.keyDown(with: event)
-            } else if !taken, window.firstResponder is NSTextView {
-                // A field of Search's own (Find a setting): the window hands
-                // it the key, as AppKit would after the monitor.
-                window.sendEvent(event)
+            // To the field the caret is in, as the window hands it a key.
+            func field(_ event: NSEvent) {
+                if let web = browser.active?.built, window.firstResponder === web {
+                    web.keyDown(with: event)
+                } else if window.firstResponder is NSTextView {
+                    // A field of Search's own (Find a setting): the window hands
+                    // it the key, as AppKit would after the monitor.
+                    window.sendEvent(event)
+                }
             }
+            func press(_ event: NSEvent) -> Bool {
+                let taken = ContentView.keyHooks[ObjectIdentifier(browser)]?(event) == nil
+                if !taken { field(event) }
+                return taken
+            }
+            // imap's keys (docs/VIM.md 14): a key held back goes on to its
+            // field, and the keys pressed come round through the window's
+            // handling, as they do from AppKit's queue in a key window,
+            // which a hidden probe hasn't.
+            browser.vim.resend = { field($0) }
+            browser.vim.press = { events in
+                DispatchQueue.main.async {
+                    for event in events where event.type == .keyDown { _ = press(event) }
+                }
+            }
+            let taken = press(event)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                 answer(["taken": taken, "pending": browser.vim.pending, "inserting": browser.vim.inserting,
+                        "editing": browser.editing,
                         "helping": browser.vim.helping, "finding": browser.finding,
                         // ?'s list: at its commands, what is typed, the row lit.
                         "helpCommands": browser.vim.helpCommands, "helpQuery": browser.vim.helpQuery,

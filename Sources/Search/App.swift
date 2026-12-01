@@ -1666,6 +1666,9 @@ struct ContentView: View {
                 // thing done (Browser.lastClose). On the way down, so the
                 // close a click on a tab's cross makes, on the way up, is.
                 guard let window, event.window === window else { return event }
+                // The first j of jj held back from a field: into it, before
+                // the click puts the caret somewhere else.
+                if browser.prefs.vimKeys { browser.vim.letGoHeld() }
                 Browser.lastClose = nil
                 Browser.lastMove = nil
                 // Where a download a click starts sets off from (DownloadFlight).
@@ -2038,6 +2041,12 @@ struct ContentView: View {
         // half-typed g's are Vim's, and every other Escape is as it was.
         if browser.prefs.vimKeys, let window, event.window === window, vimListens || browser.vim.popover != nil,
            browser.vim.take(event, typing: caretIn(event)) {
+            return true
+        }
+        // The address in the tab itself being edited: Vim's keys aren't
+        // listening, but a field's own are (imap jj <esc>).
+        if browser.prefs.vimKeys, let window, event.window === window, browser.editingTab != nil,
+           !vimListens, browser.vim.typeKey(event) {
             return true
         }
 
