@@ -1222,7 +1222,9 @@ iunmap jj
 ### 14.1 Lines
 
 - **The left side** is as in `map`: characters, `<c-x>`, `<space>` and
-  `<leader>`. `<esc>` is still an error ("Escape stays Escape").
+  `<leader>`. `<esc>` is still an error ("Escape stays Escape"). A key that
+  begins an imap key is held in every field: with the default leader,
+  `imap <leader>x` holds every Space typed for up to a second.
 - **The right side** is one or more of `<esc>`, `<cr>`, `<tab>` and `<bs>`.
   Vim's other names work too: `<Esc>`, `<enter>`, `<return>`, `<backspace>`
   and `<escape>`. Anything else is the error
@@ -1246,22 +1248,29 @@ or `i` is on (`fieldKey`). They have a `VimSequence` of their own.
 | a second `j` | the held one is dropped and Escape is pressed |
 | `x` after the held one | the held `j` into the field first, then `x` |
 | `jjk` when the mapping is `jk` | the first `j` into the field, the second held |
+| `jjjk` when the mapping is `jjk` | the first `j` into the field, `jj` held, `k` presses Escape: keys that follow none are forgotten one at a time, as in Vim (`VimSequence.forgetsOneAtATime`) |
 | a second with no key | the held one into the field |
 | a click in the window, a ⌘ key, a held key, a word being composed (IME, a dead key) | the held one into the field; the key goes on as before |
 
 - A held key goes into the field through the window (`window.sendEvent`,
-  `VimKeys.resend`), past the monitor.
+  `VimKeys.resend`), past the monitor. Its key up is held with it and sent
+  after it, and the key ups of keys a mapping took never reach the field, so
+  a page never sees a key go up before it went down (`VimKeys.keyUp`; the
+  window's monitor hears key ups for this alone).
 - Pressed keys go to the head of AppKit's queue (`NSApp.postEvent`,
   `VimKeys.press`, `VimKeys.events`). They pass through the whole key chain
   like a real press: Escape blurs the page's field (`leaveField`), ends `i`,
   and closes the address field or ⌘K. There is no logic alongside.
 - Not on the command line (`browser.commanding`), nor in the mappings field
-  (`VimMappingsEditor.identifier`), where `imap jj <esc>` is written.
-- Vim doesn't listen to the tab's own address field (`editingTab`), so
-  `ContentView.take` asks for a field's keys there separately
-  (`VimKeys.typeKey`).
+  (`VimMappingsEditor.identifier`), where `imap jj <esc>` is written, nor
+  while the `?` list, the leader's menu or hints have the keys.
+- Vim doesn't listen to the tab's own address field (`editingTab`) or a new
+  space's name (`makingSpace`), so `ContentView.take` asks for a field's keys
+  there separately (`VimKeys.typeKey`).
 - `VimSequence.dropped` says which keys the last key made it forget. They are
-  the held ones, and they go into the field before the new one.
+  the first of the held ones, and they go into the field before the new one.
+- The keys pressed each have a moment of their own, so `<esc><esc>` is two
+  presses.
 
 ### 14.3 Completion and help
 
@@ -1306,7 +1315,7 @@ or `i` is on (`fieldKey`). They have a `VimSequence` of their own.
 | Mode and syntax | `imap` for fields and `i`; `map` stays normal mode's mapping |
 | The first `j` | Held back as in Vim, until the next key comes or the timeout (1 s) runs out |
 | Targets | The special keys `<esc>`, `<cr>`, `<tab>` and `<bs>`, and runs of them |
-| Fields | All but the command line (and the mappings field) |
+| Fields | All but the command line (and the mappings field). Also not where Vim keys don't reach at all: the welcome and the veil, popup windows, small windows and the address field raised from another app. |
 
 ### 14.6 Later
 

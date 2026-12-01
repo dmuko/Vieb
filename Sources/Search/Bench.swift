@@ -3624,8 +3624,13 @@ final class Bench {
                 characters: chars, charactersIgnoringModifiers: request["ignoring"] as? String ?? chars,
                 isARepeat: request["repeat"] as? Bool == true, keyCode: UInt16(code)
             ) else { answer(["error": "no event"]); return }
-            // To the field the caret is in, as the window hands it a key.
-            func field(_ event: NSEvent) {
+            // The window's own handling, then the field the caret is in, as
+            // AppKit hands a key on after the monitor; without `hooked`, the
+            // field alone. Weakly: kept in browser.vim (below), it would
+            // keep the window it belongs to.
+            let deliver: (NSEvent, Bool) -> Bool = { [weak browser, weak window] event, hooked in
+                guard let browser, let window else { return false }
+                if hooked, ContentView.keyHooks[ObjectIdentifier(browser)]?(event) == nil { return true }
                 if let web = browser.active?.built, window.firstResponder === web {
                     web.keyDown(with: event)
                 } else if window.firstResponder is NSTextView {
@@ -3633,23 +3638,19 @@ final class Bench {
                     // it the key, as AppKit would after the monitor.
                     window.sendEvent(event)
                 }
-            }
-            func press(_ event: NSEvent) -> Bool {
-                let taken = ContentView.keyHooks[ObjectIdentifier(browser)]?(event) == nil
-                if !taken { field(event) }
-                return taken
+                return false
             }
             // imap's keys (docs/VIM.md 14): a key held back goes on to its
             // field, and the keys pressed come round through the window's
             // handling, as they do from AppKit's queue in a key window,
             // which a hidden probe hasn't.
-            browser.vim.resend = { field($0) }
+            browser.vim.resend = { _ = deliver($0, false) }
             browser.vim.press = { events in
                 DispatchQueue.main.async {
-                    for event in events where event.type == .keyDown { _ = press(event) }
+                    for event in events where event.type == .keyDown { _ = deliver(event, true) }
                 }
             }
-            let taken = press(event)
+            let taken = deliver(event, true)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                 answer(["taken": taken, "pending": browser.vim.pending, "inserting": browser.vim.inserting,
                         "editing": browser.editing,

@@ -1660,7 +1660,13 @@ struct ContentView: View {
     private func watchKeys() {
         let id = ObjectIdentifier(browser)
         if let old = ContentView.monitors[id] { NSEvent.removeMonitor(old) }
-        ContentView.monitors[id] = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { event in
+        ContentView.monitors[id] = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { event in
+            // A key going up: Vim keys' alone, which keep it from the field
+            // while its key down is held back (imap jj <esc>, Vim.swift).
+            if event.type == .keyUp {
+                guard browser.prefs.vimKeys, let window, event.window === window else { return event }
+                return browser.vim.keyUp(event) ? nil : event
+            }
             if event.type != .keyDown, event.type != .flagsChanged {
                 // A click in this window means a close is no longer the last
                 // thing done (Browser.lastClose). On the way down, so the
@@ -2039,15 +2045,15 @@ struct ContentView: View {
         // nothing of Search's that reads letters is up over the page. After
         // the switcher and before Escape's chain, so i's Escape and a
         // half-typed g's are Vim's, and every other Escape is as it was.
-        if browser.prefs.vimKeys, let window, event.window === window, vimListens || browser.vim.popover != nil,
-           browser.vim.take(event, typing: caretIn(event)) {
-            return true
-        }
-        // The address in the tab itself being edited: Vim's keys aren't
-        // listening, but a field's own are (imap jj <esc>).
-        if browser.prefs.vimKeys, let window, event.window === window, browser.editingTab != nil,
-           !vimListens, browser.vim.typeKey(event) {
-            return true
+        if browser.prefs.vimKeys, let window, event.window === window {
+            if vimListens || browser.vim.popover != nil {
+                if browser.vim.take(event, typing: caretIn(event)) { return true }
+            } else if browser.editingTab != nil || browser.makingSpace, caretIn(event), browser.vim.typeKey(event) {
+                // The address in the tab itself, or a new space's name, being
+                // typed: Vim's keys aren't listening, a field's own are
+                // (imap jj <esc>).
+                return true
+            }
         }
 
         // The accounts hanging from the sign-in box the caret is in: ↓ and ↑

@@ -549,6 +549,10 @@ struct VimSequence {
     /// The keys the last key made Vim forget (the g of gx): a field's held
     /// keys (imap) go on to it when they are.
     private(set) var dropped: [String] = []
+    /// Keys that follow none are forgotten one at a time from the first,
+    /// as Vim's own mappings do (jjjk is j and then jjk), rather than all
+    /// at once as Vimium's: a field's keys (imap).
+    var forgetsOneAtATime = false
 
     init(map: [String: VimAction]) {
         self.map = map
@@ -585,8 +589,12 @@ struct VimSequence {
         // g then something that follows no g: forget the g, and the key
         // counts on its own, as it does in Vimium.
         guard !keys.isEmpty else { return .pass }
-        dropped = keys
-        keys = []
+        if forgetsOneAtATime {
+            dropped.append(keys.removeFirst())
+        } else {
+            dropped += keys
+            keys = []
+        }
         return step(key)
     }
 
@@ -721,8 +729,13 @@ final class VimKeys: ObservableObject {
     /// A field's keys (imap, docs/VIM.md 14), in a sequence of their own.
     private var insertSequence = VimSequence(map: [String: VimAction]())
     /// The keys of a longer imap key typed so far (the first j of jj): kept
-    /// from the field until the next key says whether they are that key.
-    private var heldBack: [NSEvent] = []
+    /// from the field until the next key says whether they are that key,
+    /// each with its key up once that has come, so the page never sees a
+    /// key go up before it went down.
+    private var heldBack: [(down: NSEvent, up: NSEvent?)] = []
+    /// Keys a mapping took whose key up is still to come: kept from the
+    /// field too, by key code.
+    private var upsTaken: [UInt16: Int] = [:]
     private var heldExpiry: DispatchWorkItem?
     /// A held key on its way to its field, not to be held again.
     private var resending = false
@@ -786,6 +799,7 @@ final class VimKeys: ObservableObject {
     /// A field's keys as the mappings have them (imap), for the list of keys.
     var insertMap: [String: VimAction] {
         guard let browser else { return [:] }
+        if built, mapped == browser.prefs.vimMappings { return insertSequence.map }
         return VimMappings(browser.prefs.vimMappings).insertMap
     }
 
@@ -841,8 +855,10 @@ final class VimKeys: ObservableObject {
         let name = VimKeys.name(of: event)
         build(browser)
         // A field's own keys (imap), before anything else reads the key:
-        // the caret is in a field, or the page has every key (i).
-        if typing || inserting {
+        // the caret is in a field, or the page has every key (i). Not while
+        // something of Vim's over the page has the keys (the list of keys,
+        // the leader's menu, hints), even with a field's caret behind it.
+        if typing || inserting, !helping, menu == nil, hinting == nil {
             if fieldKey(event, name: name, in: browser) { return true }
         } else {
             letGoHeld()
@@ -958,6 +974,7 @@ final class VimKeys: ObservableObject {
         clear()
         letGoHeld()
         insertSequence = VimSequence(map: mappings.insertMap)
+        insertSequence.forgetsOneAtATime = true
     }
 
     // MARK: a field's keys (imap)
@@ -984,14 +1001,18 @@ final class VimKeys: ObservableObject {
             letGoHeld()
             return false
         }
+        // Pressed again: an earlier press's key up, if it never came, is
+        // no longer waited for.
+        upsTaken[event.keyCode] = nil
         let outcome = insertSequence.feed(name)
-        // The keys held were no start of this one: into the field first.
-        if !insertSequence.dropped.isEmpty { resendHeld() }
+        // The keys held that are no start of a key with this one: into the
+        // field first, the rest still held.
+        if !insertSequence.dropped.isEmpty { resendHeld(insertSequence.dropped.count) }
         switch outcome {
         case .pass:
             return false
         case .pending:
-            heldBack.append(event)
+            heldBack.append((event, nil))
             heldExpiry?.cancel()
             let work = DispatchWorkItem { [weak self] in self?.letGoHeld() }
             heldExpiry = work
@@ -999,6 +1020,9 @@ final class VimKeys: ObservableObject {
             return true
         case .run(let action):
             heldExpiry?.cancel()
+            // The keys of the mapping go up unseen, as they went down.
+            for key in heldBack where key.up == nil { upsTaken[key.down.keyCode, default: 0] += 1 }
+            upsTaken[event.keyCode, default: 0] += 1
             heldBack = []
             if case .keys(let keys) = action { press(VimKeys.events(keys, like: event)) }
             return true
@@ -1012,15 +1036,31 @@ final class VimKeys: ObservableObject {
         resendHeld()
     }
 
-    private func resendHeld() {
+    /// The first `count` keys held, or all of them, into their field.
+    private func resendHeld(_ count: Int? = nil) {
         heldExpiry?.cancel()
         heldExpiry = nil
         guard !heldBack.isEmpty else { return }
-        let events = heldBack
-        heldBack = []
+        let keys = Array(heldBack.prefix(count ?? heldBack.count))
+        heldBack.removeFirst(keys.count)
         resending = true
-        events.forEach(resend)
+        for key in keys {
+            resend(key.down)
+            if let up = key.up { resend(up) }
+        }
         resending = false
+    }
+
+    /// A key going up in this window: kept back if its key down is held
+    /// (sent after it), or was a mapping's. True when it was kept.
+    func keyUp(_ event: NSEvent) -> Bool {
+        if let index = heldBack.firstIndex(where: { $0.down.keyCode == event.keyCode && $0.up == nil }) {
+            heldBack[index].up = event
+            return true
+        }
+        guard let taken = upsTaken[event.keyCode] else { return false }
+        upsTaken[event.keyCode] = taken > 1 ? taken - 1 : nil
+        return true
     }
 
     /// The keys imap presses (<esc>, <cr>, <tab>, <bs>), down and up, for
@@ -1029,9 +1069,13 @@ final class VimKeys: ObservableObject {
         let codes: [String: (UInt16, String)] = [
             "<esc>": (53, "\u{1b}"), "<cr>": (36, "\r"), "<tab>": (48, "\t"), "<bs>": (51, "\u{7f}"),
         ]
-        return keys.compactMap { codes[$0] }.flatMap { code, characters in
-            [NSEvent.EventType.keyDown, .keyUp].compactMap { type in
-                NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: event.timestamp,
+        // Each its own moment, so <esc><esc> is two presses and not one
+        // seen twice (PageView.same).
+        return keys.compactMap { codes[$0] }.enumerated().flatMap { index, key in
+            let (code, characters) = key
+            return [NSEvent.EventType.keyDown, .keyUp].compactMap { type in
+                NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
+                                 timestamp: event.timestamp + TimeInterval(index) * 0.001,
                                  windowNumber: event.windowNumber, context: nil, characters: characters,
                                  charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
             }

@@ -17,8 +17,8 @@ final class VimFieldKeysTests: XCTestCase {
     }
 
     private func key(_ characters: String, code: UInt16 = 0, flags: NSEvent.ModifierFlags = [],
-                     repeating: Bool = false) -> NSEvent {
-        NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                     repeating: Bool = false, up: Bool = false) -> NSEvent {
+        NSEvent.keyEvent(with: up ? .keyUp : .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
                          windowNumber: 0, context: nil, characters: characters,
                          charactersIgnoringModifiers: characters, isARepeat: repeating, keyCode: code)!
     }
@@ -43,7 +43,7 @@ final class VimFieldKeysTests: XCTestCase {
         let vim = browser.vim
         var resent: [String] = []
         var pressed: [String] = []
-        vim.resend = { resent.append($0.characters ?? "") }
+        vim.resend = { resent.append(($0.type == .keyUp ? "↑" : "") + ($0.characters ?? "")) }
         vim.press = { events in
             pressed += events.filter { $0.type == .keyDown }.map { VimKeys.name(of: $0) ?? "code \($0.keyCode)" }
         }
@@ -221,6 +221,27 @@ final class VimFieldKeysTests: XCTestCase {
         }
     }
 
+    func testAHeldKeyGoesUpAfterItWentDown() {
+        withVim("imap jj <esc>") { _, vim, resent, _ in
+            XCTAssertTrue(vim.take(key("j", code: 38), typing: true))
+            XCTAssertTrue(vim.keyUp(key("j", code: 38, up: true)), "kept with its key down")
+            XCTAssertFalse(vim.take(key("x", code: 7), typing: true))
+            XCTAssertEqual(resent(), ["j", "↑j"], "down, then up")
+            XCTAssertFalse(vim.keyUp(key("x", code: 7, up: true)), "x's own goes on")
+        }
+    }
+
+    func testAMappingsKeysGoUpUnseen() {
+        withVim("imap jj <esc>") { _, vim, resent, _ in
+            XCTAssertTrue(vim.take(key("j", code: 38), typing: true))
+            XCTAssertTrue(vim.take(key("j", code: 38), typing: true), "rolled: the first j still down")
+            XCTAssertTrue(vim.keyUp(key("j", code: 38, up: true)))
+            XCTAssertTrue(vim.keyUp(key("j", code: 38, up: true)))
+            XCTAssertFalse(vim.keyUp(key("j", code: 38, up: true)), "a third is none of theirs")
+            XCTAssertEqual(resent(), [])
+        }
+    }
+
     func testNoImapNoHolding() {
         withVim("") { _, vim, _, _ in
             XCTAssertFalse(vim.take(key("j", code: 38), typing: true))
@@ -233,5 +254,58 @@ final class VimFieldKeysTests: XCTestCase {
         XCTAssertEqual(events.map(\.keyCode), [53, 53, 36, 36, 48, 48, 51, 51])
         XCTAssertEqual(events.map(\.type), [.keyDown, .keyUp, .keyDown, .keyUp, .keyDown, .keyUp, .keyDown, .keyUp])
         XCTAssertEqual(VimKeys.name(of: events[0]), "<esc>")
+        let twice = VimKeys.events(["<esc>", "<esc>"], like: typed).filter { $0.type == .keyDown }
+        XCTAssertNotEqual(twice[0].timestamp, twice[1].timestamp, "<esc><esc> is two presses, not one seen twice")
+    }
+
+    func testSeveralKeysPressedInTurn() {
+        withVim("imap ;; <esc><cr>") { _, vim, _, pressed in
+            XCTAssertTrue(vim.take(key(";", code: 41), typing: true))
+            XCTAssertTrue(vim.take(key(";", code: 41), typing: true))
+            XCTAssertEqual(pressed(), ["<esc>", "code 36"], "Escape, then Return (which Vim has no name for)")
+        }
+    }
+
+    func testKeysThatFollowNoneAreForgottenOneAtATime() {
+        withVim("imap jjk <esc>") { _, vim, resent, pressed in
+            for _ in 0..<3 { XCTAssertTrue(vim.take(key("j", code: 38), typing: true)) }
+            XCTAssertEqual(resent(), ["j"], "jjj: the first j goes in, jj may still be jjk's")
+            XCTAssertTrue(vim.take(key("k", code: 40), typing: true))
+            XCTAssertEqual(pressed(), ["<esc>"])
+            XCTAssertEqual(resent(), ["j"])
+        }
+    }
+
+    func testTheListOfKeysHasItsKeysOverAField() {
+        withVim("imap jj <esc>") { _, vim, resent, pressed in
+            XCTAssertTrue(vim.take(key("j", code: 38), typing: true))
+            vim.helping = true
+            defer { vim.helping = false }
+            XCTAssertTrue(vim.take(key("j", code: 38), typing: true), "the list's")
+            XCTAssertEqual(resent(), ["j"], "the j held goes to its field")
+            XCTAssertEqual(pressed(), [])
+            XCTAssertEqual(vim.helpQuery, "j", "and j is typed in the list's search")
+        }
+    }
+
+    func testNotInTheCommandLine() {
+        withVim("imap jj <esc>") { browser, vim, _, pressed in
+            browser.openCommandLine()
+            guard browser.commanding else { return XCTFail("no command line") }
+            XCTAssertFalse(vim.take(key("j", code: 38), typing: true), "j is typed")
+            XCTAssertFalse(vim.take(key("j", code: 38), typing: true))
+            XCTAssertEqual(pressed(), [])
+        }
+    }
+
+    func testWhereVimDoesntListenAFieldsKeysStillAre() {
+        withVim("imap jj <esc>") { _, vim, resent, pressed in
+            XCTAssertTrue(vim.typeKey(key("j", code: 38)))
+            XCTAssertFalse(vim.typeKey(key("x", code: 7)))
+            XCTAssertEqual(resent(), ["j"])
+            XCTAssertTrue(vim.typeKey(key("j", code: 38)))
+            XCTAssertTrue(vim.typeKey(key("j", code: 38)))
+            XCTAssertEqual(pressed(), ["<esc>"])
+        }
     }
 }
