@@ -54,7 +54,8 @@ final class VimSetTests: XCTestCase {
         let missing = ids.subtracting(VimSet.settings.keys).sorted()
         XCTAssertEqual(missing, [], "rows of SettingsIndex :set doesn't know: add them to VimSet.settings")
         // Rows SettingsIndex.offered drops on Macs without the feature stay in
-        // VimSet.settings so :set knows them on Macs that have them.
+        // VimSet.settings so :set knows them on Macs that have them. Upstream
+        // update/news rows are offered in tests (Store.testing -> Brand.offersUpstream).
         let conditional: Set<String> = ["privacy.clickIDs", "privacy.gpc", "privacy.httpsFirst", "tabs.tidy"]
         let unknown = Set(VimSet.settings.keys).subtracting(ids).subtracting(conditional).sorted()
         XCTAssertEqual(unknown, [], "names in VimSet.settings that SettingsIndex has no row for")

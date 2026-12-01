@@ -13,9 +13,12 @@ section becomes the notes on the GitHub release. See [FORK.md](FORK.md).
 
 ## Unreleased
 
+On Search 1.0.24 (140 commits since the last merge): what those bring is under 1.0.23 and 1.0.24 in [CHANGELOG.md](CHANGELOG.md).
+
 ### Changed
 
 - Vim keys: `:set` knows the settings Search added in 1.0.23 and 1.0.24 (`general.exportBookmarks`, `sidebar.foldStays`, `fold.saysOpenedBehind`, `window.squareFolded`, `sidebar.roomy.squares`, `extensions.atAddress`, `sidebar.narrowIcons`, `tabs.privateWindow`, `tabs.closeWindowWithPage`, `tabs.closeUnderField`, `tabs.keysLeaveOutPins`, `tabs.memory`, `tabs.tidy`, `spaces.spread`, `tabs.dropOnto`, `tabs.splitRow`, `bookmarks.fromMenu`), and keeps settings that now have sub-options (`sidebar.roomy`, `tabs.newPlace`, `tabs.keepWindow`) accessible from `:set`. The site card's new Share… row is walkable with Vim keys (`j`/`k`). `swift test --filter VimSetTests`
+- Search Tabs in All Spaces (`⇧⌘K`) and Vim's space keys (`<leader>s`, `gn`/`gp`, `:space`, `:spacenew`) follow Search's separate private window (`Browser.showsSpaces`): in a private window `⇧⌘K` stays off and `<leader>s` shows that window's own tabs instead of listing regular spaces. `swift test --filter 'SearchAllSpacesTests|VimTests'`
 
 ## 1.0.22.5 — 2026-12-01
 

@@ -8818,7 +8818,7 @@ final class Browser: NSObject, ObservableObject {
     /// is ⌘K's list.
     func summon(all: Bool = false) {
         let words = wordsToCarry ?? ""
-        summoningAll = all && prefs.usesSpaces
+        summoningAll = all && showsSpaces
         // Every row in memory, so a space not yet looked at since launch is
         // searched too (see preloadSpaces).
         if summoningAll { preloadSpaces() }
@@ -8883,7 +8883,7 @@ final class Browser: NSObject, ObservableObject {
     /// that list widens to every space, keeping what was typed. With spaces
     /// off there is nothing to widen to, and the key is the page's.
     func searchAllTabsKey() {
-        guard prefs.usesSpaces else { return }
+        guard showsSpaces else { return }
         if summoning, editing, summoningAll, summonHeld, !offers.isEmpty {
             stepSummon()
         } else if summoning, editing, summoningAll {

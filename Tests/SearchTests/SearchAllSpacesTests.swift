@@ -205,6 +205,25 @@ final class SearchAllSpacesTests: XCTestCase {
         }
     }
 
+    /// A separate private window has no spaces of its own, so ⇧⌘K stays off
+    /// there even with spaces on, and never pulls regular spaces' tabs in.
+    func testPrivateWindowLeavesAllSpacesOff() throws {
+        let secret = Browser(record: WindowRecord(), privateWindow: true)
+        let saved = secret.prefs.usesSpaces
+        secret.prefs.usesSpaces = true
+        defer {
+            secret.closeAll()
+            secret.prefs.usesSpaces = saved
+        }
+        XCTAssertFalse(secret.showsSpaces)
+        secret.searchAllTabsKey()
+        XCTAssertFalse(secret.summoning)
+        secret.summon(all: true)
+        XCTAssertFalse(secret.summoningAll)
+        XCTAssertTrue(secret.parked.isEmpty)
+        XCTAssertTrue(secret.offers.allSatisfy { $0.space == nil })
+    }
+
     /// A window with two spaces of its own, both new, so what other tests
     /// left in the session doesn't crowd the list: on screen, "Probe Here"
     /// with a page /near and the page in front /front; parked, "Probe Away"

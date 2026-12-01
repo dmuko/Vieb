@@ -349,7 +349,7 @@ struct SearchApp: App {
                     .shortcut("tabs.visitedForward")
                 Button("Search Tabs…") { browser.summon() }
                     .shortcut("tabs.search")
-                if browser.prefs.usesSpaces {
+                if browser.showsSpaces {
                     Button("Search Tabs in All Spaces…") { browser.summon(all: true) }
                         .shortcut("tabs.searchAll")
                 }
@@ -1941,7 +1941,7 @@ struct ContentView: View {
         let reserved = (key == "t") || (key == "w") || (key == "n" && shifted)
             || ((key == "[" || key == "]" || key == "{" || key == "}") && shifted)
             || (key == "z" && browser.veiling)
-            || (key == "k" && (!shifted || browser.prefs.usesSpaces))
+            || (key == "k" && (!shifted || browser.showsSpaces))
             || (key == "r" && !shifted && !event.modifierFlags.contains(.option))
             || (!shifted && (event.keyCode == 123 || event.keyCode == 124) && !caretIn(event))
         guard !reserved, event.window?.firstResponder is PageView else { return false }
@@ -2505,8 +2505,8 @@ struct ContentView: View {
             // Held down, ⌘K walks the list a step at a time; letting go of ⌘
             // takes wherever it stopped. Pressed afresh, it puts it away.
             browser.searchTabsKey()
-        case "k" where shifted && browser.prefs.usesSpaces:
-            // ⌘K across every space. With spaces off, the page's.
+        case "k" where shifted && browser.showsSpaces:
+            // ⌘K across every space. With spaces off or in a private window, the page's.
             browser.searchAllTabsKey()
         case "s" where shifted:
             browser.toggleSidebar()

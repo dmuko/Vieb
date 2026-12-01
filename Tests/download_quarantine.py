@@ -95,7 +95,7 @@ def main():
         if file:
             m = mark(file)
             t.ok("it is marked for macOS to check", m is not None, m)
-            t.ok("the mark names Search", m and m["agent"] == "Search", m)
+            t.ok("the mark names Wim", m and m["agent"] == "Wim", m)
             t.ok("as a web download, not a sandboxed app's file", m and m["type"] == 0, m)
             t.ok("Where from is the address it came from", where_from(file) == [f"{sv.BASE}/attachment"], where_from(file))
 
@@ -104,7 +104,7 @@ def main():
         t.ok("private: a download lands in Downloads", file is not None)
         if file:
             m = mark(file)
-            t.ok("private: the mark names Search, a web download", m and m["agent"] == "Search" and m["type"] == 0, m)
+            t.ok("private: the mark names Wim, a web download", m and m["agent"] == "Wim" and m["type"] == 0, m)
             t.ok("private: no Where from", where_from(file) is None, where_from(file))
     finally:
         sv.finish()

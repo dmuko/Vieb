@@ -43,8 +43,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import split_view as sv  # noqa: E402
 
 sv.use("native-host-reap")
-BUNDLE = "com.officecommun.search.nativehostreap"
-PREFIX = "com.officecommun.search.probe.reap"
+BUNDLE = "com.dmuko.wim.nativehostreap"
+PREFIX = "com.dmuko.wim.probe.reap"
 # How long WebKit leaves a worker that hasn't posted on a port (#1122: ~150 s).
 IDLE = int(os.environ.get("IDLE", "170"))
 work = Path(tempfile.mkdtemp(prefix="search-nativehostreap-"))
@@ -129,9 +129,9 @@ chrome.runtime.onMessage.addListener((m, s, reply) => {{
 
 
 def probe_copy():
-    """build/Search.app under a bundle id of its own, signed ad hoc."""
-    app = work / "Search.app"
-    shutil.copytree(Path(sv.ROOT, "build", "Search.app"), app, symlinks=True)
+    """build/Wim.app under a bundle id of its own, signed ad hoc."""
+    app = work / "Wim.app"
+    shutil.copytree(Path(sv.ROOT, "build", "Wim.app"), app, symlinks=True)
     subprocess.run(["/usr/libexec/PlistBuddy", "-c", f"Set :CFBundleIdentifier {BUNDLE}", str(app / "Contents/Info.plist")], check=True)
     (app / "Contents/embedded.provisionprofile").unlink(missing_ok=True)
     subprocess.run(["codesign", "-f", "-s", "-", "--entitlements", str(Path(sv.ROOT, "Search.entitlements")), "--deep", str(app)],

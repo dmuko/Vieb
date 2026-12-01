@@ -141,7 +141,7 @@ try:
     before = len(tabs())
     windows(action="link", url=LINK); time.sleep(1)
     seen = mail()["seen"]
-    t.ok("None: handed on to another app", len(seen) == 1 and seen[0].startswith("system: ") and "Search" not in seen[0], seen)
+    t.ok("None: handed on to another app", len(seen) == 1 and seen[0].startswith("system: ") and "Wim" not in seen[0] and "Search" not in seen[0], seen)
     t.ok("no tab for it", len(tabs()) == before, tabs())
     page = sv.cmd({"do": "open", "url": PAGE}); time.sleep(2)
     sv.cmd({"do": "tap", "id": page["id"], "selector": "#m"}); time.sleep(1)

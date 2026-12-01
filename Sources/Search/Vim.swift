@@ -1394,7 +1394,7 @@ final class VimKeys: ObservableObject {
     /// brings them. Across the top h and l walk the row; with spaces off,
     /// they walk the column as j and k do.
     private func spaceStep(_ command: VimCommand, in browser: Browser) -> Int? {
-        let across = browser.prefs.sidebar && browser.prefs.usesSpaces
+        let across = browser.prefs.sidebar && browser.showsSpaces
         switch command {
         case .nextSpace: return 1
         case .previousSpace: return -1
@@ -1410,7 +1410,7 @@ final class VimKeys: ObservableObject {
     /// front of the space once it has landed (relight), or, a space of
     /// another profile's in one window, in that profile's window.
     private func stepSpace(_ step: Int, in browser: Browser) {
-        guard browser.prefs.usesSpaces else { return }
+        guard browser.showsSpaces else { return }
         let listing = tabCursor.id != nil, peeked = peekedForTabs
         browser.stepSpace(step)
         guard listing, let head = OneWindow.head(of: browser), head !== browser else { return }

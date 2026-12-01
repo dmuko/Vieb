@@ -45,7 +45,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import split_view as sv  # noqa: E402
 
 sv.use("ext-redirect-completed")
-BUNDLE = "com.officecommun.search.extredirectcompleted"
+BUNDLE = "com.dmuko.wim.extredirectcompleted"
 work = Path(tempfile.mkdtemp(prefix="search-extredirectcompleted-"))
 NAMES = ("onenote.test",)  # known to the proxy alone
 SITE_PORT = [0]
@@ -207,8 +207,8 @@ FILES = {
 
 
 def probe_copy():
-    app = work / "Search.app"
-    shutil.copytree(Path(sv.ROOT, "build", "Search.app"), app, symlinks=True)
+    app = work / "Wim.app"
+    shutil.copytree(Path(sv.ROOT, "build", "Wim.app"), app, symlinks=True)
     subprocess.run(["/usr/libexec/PlistBuddy", "-c", f"Set :CFBundleIdentifier {BUNDLE}", str(app / "Contents/Info.plist")], check=True)
     (app / "Contents/embedded.provisionprofile").unlink(missing_ok=True)
     subprocess.run(["codesign", "-f", "-s", "-", "--entitlements", str(Path(sv.ROOT, "Search.entitlements")), "--deep", str(app)],
@@ -287,7 +287,7 @@ def main():
         forget()
         subprocess.run(["defaults", "delete", sv.SUITE, "network.proxy"], capture_output=True)
         subprocess.run(["/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister",
-                        "-u", str(work / "Search.app")], capture_output=True)
+                        "-u", str(work / "Wim.app")], capture_output=True)
         shutil.rmtree(work, ignore_errors=True)
     return t
 
