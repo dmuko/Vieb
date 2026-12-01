@@ -2,9 +2,13 @@ import SwiftUI
 
 /// A split's one place in the row. In the column its pages are lines, one
 /// under the other — two, three or four — joined by hairlines: halves side
-/// by side in 232 points would cut most titles to a dozen letters. Across the top they sit side by
-/// side, with a single cross at the end for the half under the pointer — two
-/// crosses next to each other are two chances to close the wrong page.
+/// by side in 232 points would cut most titles to a dozen letters. Asked for
+/// (Preferences.splitsInOneLine), they share one line instead, side by side
+/// as they are on the stage, each an even share of the column's width, each
+/// with its own cross at its end while the pointer is on it. Across the top
+/// they sit side by side, with a single cross at the end for the half under
+/// the pointer — two crosses next to each other are two chances to close the
+/// wrong page.
 ///
 /// The page the keys go to wears the live grey, the same one that glides
 /// from tab to tab, so it glides from one half to the other too.
@@ -35,6 +39,9 @@ struct SplitTabItem: View {
     @ObservedObject private var separation = PairSeparation.shared
 
     private var stacked: Bool { width == nil }
+    /// In the column, its pages side by side on one line rather than a line
+    /// each (Preferences.splitsInOneLine).
+    private var oneLine: Bool { stacked && prefs.splitsInOneLine }
     /// Across the top, the outline is as tall as a tab's pill (28 points)
     /// rather than the strip, so a pair stands as high as the tabs beside it.
     private var inset: CGFloat { stacked ? 0 : max(0, (height - SplitTabHalf.pillHeight) / 2) }
@@ -42,7 +49,23 @@ struct SplitTabItem: View {
 
     var body: some View {
         Group {
-            if stacked {
+            if oneLine {
+                HStack(spacing: 0) {
+                    ForEach(pages.indices, id: \.self) { index in
+                        if index > 0 {
+                            // A line between each two, gone while either is lit.
+                            Rectangle()
+                                .fill(Palette.hairline)
+                                .frame(width: 1)
+                                .padding(.vertical, 7)
+                                .opacity(lit(pages[index - 1]) || lit(pages[index]) ? 0 : 1)
+                                .allowsHitTesting(false)
+                        }
+                        half(at: index)
+                    }
+                }
+                .frame(height: height)
+            } else if stacked {
                 VStack(spacing: 0) {
                     ForEach(pages.indices, id: \.self) { index in
                         half(at: index)
@@ -197,6 +220,9 @@ private struct SplitTabHalf: View {
     let pill: Namespace.ID
     @Binding var hovered: Tab.ID?
     @State private var selectedOnPress = false
+    /// The page process's memory, in the title's place once the pointer has
+    /// rested here (Settings › Tabs › Memory).
+    @State private var memory: String?
 
     private var hovering: Bool { hovered == tab.id }
     private var title: String { tab.label.isEmpty ? "New Tab" : tab.label }
@@ -263,6 +289,7 @@ private struct SplitTabHalf: View {
                     SplitDropZone(browser: browser, tab: tab, kind: .strip)
                 }
             }
+            .overlay { if interactive && stacked && browser.prefs.dropsOntoTabs { MergeHint(browser: browser, tab: tab) } }
     }
 
     var body: some View {
@@ -274,6 +301,8 @@ private struct SplitTabHalf: View {
             .accessibilityAction(named: "Focus page") { browser.focusPane(tab) }
             .accessibilityAction(named: "Close tab") { if interactive { browser.close(tab) } }
             .help(title)
+            .tabMemoryTitle(tab, enabled: prefs.showsTabMemory && interactive && !editing && !narrow,
+                            hovering: hovering, memory: $memory)
     }
 
     /// The grey's shape: round, but square on the side it shares with the
@@ -284,7 +313,9 @@ private struct SplitTabHalf: View {
         // beside one that isn't.
         let before: CGFloat = !first && joinedBefore ? 0 : round
         let after: CGFloat = !last && joinedAfter ? 0 : round
-        let radii: RectangleCornerRadii = stacked
+        // One under the other in the column, unless its pages share a line
+        // there (Preferences.splitsInOneLine); side by side across the top.
+        let radii: RectangleCornerRadii = stacked && !prefs.splitsInOneLine
             ? .init(topLeading: before, bottomLeading: after, bottomTrailing: after, topTrailing: before)
             : .init(topLeading: before, bottomLeading: before, bottomTrailing: after, topTrailing: after)
         return UnevenRoundedRectangle(cornerRadii: radii, style: .continuous)
@@ -364,7 +395,7 @@ private struct SplitTabHalf: View {
                     TitleAtRest(label: title, rest: rest, shown: atRest, hovering: hovering,
                                 size: stacked ? prefs.sideTitle : 12,
                                 colour: focused ? Palette.ink : hovering ? Palette.ink.opacity(0.7) : Palette.muted,
-                                roomy: stacked, dim: dim, record: stacked ? nil : tab.id)
+                                roomy: stacked, dim: dim, record: stacked ? nil : tab.id, memory: memory)
                 }
             }
         }
@@ -381,15 +412,22 @@ private struct SplitTabHalf: View {
         }
     }
 
+    /// A pinned pair's line wears the mark every pinned row does (RowCross):
+    /// the minus that puts the pair down, or with Settings › Spaces & Pins ›
+    /// A pinned row's cross deletes the pin, the cross that deletes it. It
+    /// had the cross, which only put the pair down, whatever the setting
+    /// said (idea 1559).
     private var closeButton: some View {
-        Image(systemName: "xmark")
+        let pinned = tab.pin != nil, deletes = pinned && prefs.pinCrossDeletes
+        let shows = hovering && RowCross.shows(pinned: pinned, asleep: tab.asleep, deletes: prefs.pinCrossDeletes)
+        return Image(systemName: RowCross.symbol(pinned: pinned, deletes: prefs.pinCrossDeletes))
             .font(.system(size: 8, weight: .semibold))
             .foregroundStyle(Palette.muted)
             .frame(width: 15, height: 15)
-            .background(hovering ? Palette.ink.opacity(0.07) : .clear, in: Circle())
-            .opacity(hovering ? 1 : 0)
+            .background(shows ? Palette.ink.opacity(0.07) : .clear, in: Circle())
+            .opacity(shows ? 1 : 0)
             .overlay {
-                CloseClick(armed: hovering) { browser.close(tab) }
+                CloseClick(armed: shows) { deletes ? browser.deletePin(tab) : browser.close(tab) }
                     .frame(width: 26, height: height)
             }
     }

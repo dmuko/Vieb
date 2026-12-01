@@ -138,11 +138,11 @@ enum VimCommandLine {
         Command(name: "back", title: "Back", vim: .goBack) { browser, _ in .success { browser.back() } },
         Command(name: "forward", title: "Forward", vim: .goForward) { browser, _ in .success { browser.forward() } },
         Command(name: "space", title: "Go to a space", param: .space,
-                available: { $0.prefs.usesSpaces }) { browser, words in
+                available: { $0.showsSpaces }) { browser, words in
             guard let space = space(words, in: browser) else { return .failure(Problem("No space named \(words)")) }
             return .success { if space.id != browser.spaceID { browser.goToSpace(space.id) } }
         },
-        Command(name: "spacenew", title: "New space", available: { $0.prefs.usesSpaces }) { browser, _ in
+        Command(name: "spacenew", title: "New space", available: { $0.showsSpaces }) { browser, _ in
             .success { browser.askForSpace() }
         },
         Command(name: "pin", title: "Pin or unpin the tab", vim: .togglePinTab) { browser, _ in

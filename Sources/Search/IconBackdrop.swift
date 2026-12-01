@@ -23,13 +23,34 @@ enum IconBackdrop {
     /// icons; most site icons are drawn for a white page and pass well
     /// over 2:1 on it, so only those that really fade get one.
     static let least = 1.9
+    /// An icon with this share of its pixels standing out from the square
+    /// (2:1, enough to see a shape, or a clear colour) reads already:
+    /// Google's coloured G, Spotify's green, Wikipedia's W, a white glyph
+    /// on a dark badge. Only an icon that is one tone all over fades.
+    static let readable = 0.03
+    /// An icon whose own background fills this much of its square carries
+    /// its own edge: a plate round it is only a frame, black round a white
+    /// tile, white round a black one (a "c" in a circle on its white tile,
+    /// X's black tile). Safari plates only icons with nothing behind them.
+    static let ownGround = 0.8
 
     /// What the icon needs on a square of the given look, if anything.
     static func kind(for icon: NSImage, dark: Bool) -> Kind? {
-        guard !icon.isTemplate, let shade = shade(of: icon) else { return nil }
+        guard !icon.isTemplate, let shade = shade(of: icon), shade.cover < ownGround else { return nil }
         let ground = dark ? darkGround : lightGround
-        guard contrast(shade, ground) < least else { return nil }
+        guard contrast(shade.mean, ground) < least else { return nil }
+        guard (dark ? shade.lightShare : shade.darkShare) < readable else { return nil }
         return dark ? .light : .dark
+    }
+
+    /// What was measured of an icon: its mean luminance, the share of it
+    /// that stands out on the dark square and on the light one, and how
+    /// much of its square it fills.
+    struct Shade: Equatable {
+        let mean: Double
+        let lightShare: Double
+        let darkShare: Double
+        var cover: Double = 0
     }
 
     static func contrast(_ a: Double, _ b: Double) -> Double {
@@ -40,7 +61,7 @@ enum IconBackdrop {
     /// the same NSImage is handed to every square wearing it (Favicons).
     /// Weakly, so an icon dropped is forgotten with it. nil when it has
     /// nothing opaque enough to judge.
-    static func shade(of icon: NSImage) -> Double? {
+    static func shade(of icon: NSImage) -> Shade? {
         if let known = shades.object(forKey: icon) { return known.value }
         let measured = measure(icon)
         shades.setObject(Box(measured), forKey: icon)
@@ -51,17 +72,18 @@ enum IconBackdrop {
     private(set) static var measured = 0
 
     private final class Box: NSObject {
-        let value: Double?
-        init(_ value: Double?) { self.value = value }
+        let value: Shade?
+        init(_ value: Shade?) { self.value = value }
     }
 
     private static let shades = NSMapTable<NSImage, Box>.weakToStrongObjects()
 
     /// The mean relative luminance of its pixels that are more there than
-    /// not, drawn at 16×16: what the eye sees against the square.
-    private static func measure(_ icon: NSImage) -> Double? {
+    /// not, drawn at 32×32 (a pinned square's icon on a Retina screen), so
+    /// a thin stroke isn't blurred into the grey around it.
+    private static func measure(_ icon: NSImage) -> Shade? {
         measured += 1
-        let side = 16
+        let side = 32
         var pixels = [UInt8](repeating: 0, count: side * side * 4)
         let drawn: Bool = pixels.withUnsafeMutableBytes { raw in
             guard let space = CGColorSpace(name: CGColorSpace.sRGB),
@@ -75,7 +97,7 @@ enum IconBackdrop {
             return true
         }
         guard drawn else { return nil }
-        var total = 0.0, weight = 0.0
+        var total = 0.0, weight = 0.0, light = 0.0, darkWeight = 0.0
         for index in stride(from: 0, to: pixels.count, by: 4) {
             let alpha = Double(pixels[index + 3]) / 255
             guard alpha > 0.5 else { continue }
@@ -87,8 +109,18 @@ enum IconBackdrop {
             let lum = 0.2126 * channel(pixels[index]) + 0.7152 * channel(pixels[index + 1]) + 0.0722 * channel(pixels[index + 2])
             total += lum * alpha
             weight += alpha
+            // A clear colour stands out from either grey square by its hue
+            // with less luminance apart (Spotify's green, WhatsApp's), but
+            // not a yellow as light as the square itself.
+            let rgb = [pixels[index], pixels[index + 1], pixels[index + 2]].map { min(1, Double($0) / 255 / alpha) }
+            let vivid = (rgb.max() ?? 0) - (rgb.min() ?? 0) >= 0.3
+            if contrast(lum, darkGround) >= (vivid ? 1.3 : 2) { light += alpha }
+            if contrast(lum, lightGround) >= (vivid ? 1.3 : 2) { darkWeight += alpha }
         }
-        return weight > 0 ? total / weight : nil
+        guard weight > 0 else { return nil }
+        let opaque = Double(stride(from: 3, to: pixels.count, by: 4).filter { pixels[$0] > 127 }.count)
+        return Shade(mean: total / weight, lightShare: light / weight, darkShare: darkWeight / weight,
+                     cover: opaque / Double(side * side))
     }
 }
 

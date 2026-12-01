@@ -32,12 +32,20 @@ final class DragStripDoubleClickTests: XCTestCase {
         }
     }
 
+    override class func setUp() {
+        // Before anything reads Store: run alone, the first test here read
+        // the person's own Search folder and the world's check then failed.
+        TestWorld.enter()
+        super.setUp()
+    }
+
     override func setUp() async throws {
         try await super.setUp()
         let app = NSApplication.shared
         activationPolicy = app.activationPolicy()
-        app.setActivationPolicy(.accessory)
-        app.finishLaunching()
+        // Never .accessory and finishLaunching: the clicks then brought the
+        // test run forward over the person's own app (see CloseClickTests).
+        app.setActivationPolicy(.prohibited)
         // Under headless/locked-screen `swift test`, NSApp.isActive stays false
         // and AppKit skips title bar gesture recognizers. Temporarily report
         // active and restore in tearDown.
@@ -153,8 +161,11 @@ final class DragStripDoubleClickTests: XCTestCase {
         strip.performDoubleClick(at: NSPoint(x: 400, y: 26))
 
         XCTAssertEqual(opened, 0, "turned on, empty tab row no longer opens a new tab")
+        // Only Minimize and Do Nothing leave the window as it is: unset,
+        // Maximize and Fill all zoom (DoubleClick.decide), as the title
+        // bar does.
         let system = UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick")
-        XCTAssertEqual(window.zoomCalls, system == nil || system == "Maximize" ? 1 : 0, "it does what the title bar does")
+        XCTAssertEqual(window.zoomCalls, system == "Minimize" || system == "None" ? 0 : 1, "it does what the title bar does")
     }
 
     // MARK: - harness

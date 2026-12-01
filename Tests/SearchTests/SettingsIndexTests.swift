@@ -14,7 +14,8 @@ final class SettingsIndexTests: XCTestCase {
     private let touched = ["sidebar", "sidebar.position", "tabs.sleep", SleepPace.key, "float.leave", "float.away",
                            "pins.home", "pins.peek", "links.peek", "links.peekClick", "pages.120", "pages.120.mode",
                            "swipe.history", "tabs.address", "links.show", "float.flicks", "spaces", "pins.list",
-                           "newtab.floating", "search.shift", "search.shiftCustom", "tabs.swipeBackCloses"]
+                           "newtab.floating", "search.shift", "search.shiftCustom", "tabs.swipeBackCloses",
+                           "tabs.memory", "fold.loadingLine"]
 
     private func fresh(_ body: () -> Void) {
         let saved = touched.map { ($0, Store.settings.object(forKey: $0)) }
@@ -83,6 +84,23 @@ final class SettingsIndexTests: XCTestCase {
             XCTAssertFalse(Preferences().showsLoadingLine)
             Store.settings.set(true, forKey: "fold.loadingLine")
             XCTAssertTrue(Preferences().showsLoadingLine, "turned on by hand, it stays on")
+        }
+    }
+
+    /// A tab's memory on hover (idea 441): off, and nothing written until
+    /// the switch is turned on; then it stays on.
+    func testTabMemoryOffUnlessTurnedOn() {
+        fresh {
+            XCTAssertFalse(Preferences().showsTabMemory)
+            XCTAssertNil(Store.settings.object(forKey: "tabs.memory"), "nothing written for the default")
+            Store.settings.set(false, forKey: "tabs.memory")
+            XCTAssertFalse(Preferences().showsTabMemory)
+            Store.settings.set(true, forKey: "tabs.memory")
+            XCTAssertTrue(Preferences().showsTabMemory, "turned on by hand, it stays on")
+            // Found by the words a person would type.
+            for word in ["tab memory", "memory on hover", "ram"] {
+                XCTAssertTrue(SettingsIndex.find(word).contains { $0.id == "tabs.memory" }, word)
+            }
         }
     }
 
@@ -208,7 +226,9 @@ final class SettingsIndexTests: XCTestCase {
         for line in lined {
             let row = SettingsIndex.item(line.within!)
             XCTAssertNotNil(row, line.id)
-            XCTAssertEqual(row?.kind, .wide, line.id)
+            // A row of lines alone is wide; one with a switch of its own
+            // keeps it on the right, its lines under it (idea 1484).
+            if row?.keys.isEmpty == true { XCTAssertEqual(row?.kind, .wide, line.id) }
             XCTAssertEqual(row?.page, line.page, line.id)
             XCTAssertEqual(row?.advanced, line.advanced, line.id)
             XCTAssertNil(row?.within, line.id)
@@ -227,7 +247,7 @@ final class SettingsIndexTests: XCTestCase {
     /// still says they are always there, or finds them in their menu.
     func testRetiredSwitchesAreFoundAsAlwaysOn() {
         for id in ["sidebar.player", "tabs.undoReopens", "meet.pip", "video.keys", "pins.keep", "commandbar",
-                   "updates.notice", "newtab.recent", "sidebar.narrowIcons"] {
+                   "updates.notice", "newtab.recent"] {
             let item = SettingsIndex.item(id)
             XCTAssertEqual(item?.kind, .note, id)
             XCTAssertEqual(item?.findOnly, true, id)

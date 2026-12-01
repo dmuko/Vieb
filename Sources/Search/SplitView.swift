@@ -7,6 +7,10 @@ import SwiftUI
 /// stage says the pages are.
 struct SplitStage: View {
     @ObservedObject var browser: Browser
+    /// Told when the page of a space on its way in is to be drawn
+    /// (Browser.aheadDrawn): watched here alone, so nothing else is drawn
+    /// again for it.
+    @ObservedObject var aheadDrawn: SwipeSide
     /// Each page's corners, as a card (see CardEdge).
     var corner: CGFloat = 0
     /// Their top two square, under the rows above the page inside the card
@@ -58,7 +62,8 @@ struct SplitStage: View {
             pairing: browser.applePairing.map { (browser, $0) },
             corner: corner,
             squareTop: squareTop,
-            immersed: immersed
+            immersed: immersed,
+            transparent: browser.homeBehindChrome
         )
         .overlay(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
@@ -208,8 +213,9 @@ private struct PaneLayers: View {
 
             if focused {
                 if tab.isBlank { HomeGrid(browser: browser) }
-                // Over a page with the field on the window, the window's.
-                if !(browser.fieldOnWindow && !tab.isBlank) {
+                // Over a peek the window draws the field, above the panel
+                // that would cover this one (see fieldOverPeek).
+                if !(browser.fieldOnWindow && !tab.isBlank), !browser.fieldOverPeek {
                     Omnibox(browser: browser, over: !tab.isBlank, fitted: true, tab: tab.id)
                 }
             }

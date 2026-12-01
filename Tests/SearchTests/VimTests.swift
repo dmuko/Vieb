@@ -548,7 +548,12 @@ final class VimTests: XCTestCase {
 
     func testTheListOfCommandsHasEveryKindAndRunsTheOnePicked() {
         let browser = browser()
-        defer { browser.closeAll() }
+        let savedSidebar = browser.prefs.sidebar
+        browser.prefs.sidebar = false
+        defer {
+            browser.prefs.sidebar = savedSidebar
+            browser.closeAll()
+        }
         let vim = browser.vim
         let all = VimHelp.commandRows("", map: vim.map)
         XCTAssertEqual(all.first?.section, "Vim keys")
@@ -1065,6 +1070,25 @@ final class VimTests: XCTestCase {
             type("  ", browser); arrive()
             XCTAssertEqual(browser.spaceID, a, "the tab before was another space's")
             XCTAssertEqual(browser.activeID, order[1].id)
+        }
+    }
+
+    func testPrivateWindowHidesSpacesInVim() {
+        let secret = Browser(record: WindowRecord(), privateWindow: true)
+        let saved = secret.prefs.usesSpaces
+        secret.prefs.usesSpaces = true
+        defer {
+            secret.closeAll()
+            secret.prefs.usesSpaces = saved
+        }
+        secret.vim.openSpaces(in: secret)
+        XCTAssertEqual(secret.vim.menu?.kind, .tabs, "falls back to the private window's own tabs")
+        XCTAssertEqual(secret.vim.menu?.title, "Tabs")
+        if case .success = VimCommandLine.prepare("space Home", in: secret) {
+            XCTFail(":space is not available in a private window")
+        }
+        if case .success = VimCommandLine.prepare("spacenew", in: secret) {
+            XCTFail(":spacenew is not available in a private window")
         }
     }
 

@@ -148,7 +148,7 @@ final class SpaceSwipe {
 
     /// One space on (1) or back (-1), from a button or a swipe over the tabs.
     private func go(_ step: Int, _ event: NSEvent) -> Bool {
-        guard let browser = Browsers.browser(for: window(of: event)), !browser.isPopup, browser.prefs.usesSpaces,
+        guard let browser = Browsers.browser(for: window(of: event)), !browser.isPopup, browser.showsSpaces,
               !browser.folded || browser.peeking, overTabs(event, in: browser), !overEditing(event) else { return false }
         self.browser = browser
         let here = shown(browser)
@@ -283,6 +283,13 @@ final class SpaceSwipe {
             browser.showAhead(id)
         }) { [weak self, weak browser] in
             guard let self, let browser, browser.spaceComing == id || id == browser.spaceID else { return }
+            // A web page the stage took halfway, at once. Search's own pages
+            // and an empty tab are SwiftUI's to draw, which nothing told:
+            // the last space's page stayed until the space was taken, a
+            // second after the key (#1845). Told now the rows stand still,
+            // not halfway: built there, a long Settings page held the slide,
+            // a third of a second the first time.
+            browser.aheadDrawn.value += 1
             self.landSoon(browser)
         }
     }
@@ -369,11 +376,8 @@ final class SpaceSwipe {
     /// snaps back without moving (Motion.settle).
     private func carry(_ browser: Browser, to offset: CGFloat, then arrived: @escaping () -> Void) {
         guard !Motion.reduced else { return arrived() }
-        withAnimation(.easeOut(duration: 0.22), completionCriteria: .removed) {
-            browser.spaceSwipe = offset
-        } completion: {
-            arrived()
-        }
+        // A frame at a time: animated by SwiftUI, the rows made for where the map parks a page a whole page away, off to the right.
+        SwipeGlide.start(browser, to: offset, speed: letGoSpeed, done: arrived)
     }
 
     /// Where the tabs are: the column, or the bar across the top.
@@ -418,7 +422,7 @@ final class SpaceSwipe {
         if event.phase == .began || wheeled, let over = Browsers.browser(for: window(of: event)) {
             browser = over
         }
-        guard let browser, browser.prefs.usesSpaces, !browser.folded || browser.peeking else { return false }
+        guard let browser, browser.showsSpaces, !browser.folded || browser.peeking else { return false }
         // A mouse wheel over the tabs: a notch along the spaces' axis — up or down
         // in the bar, sideways in the column — brings one space. In the column
         // only a notch more sideways than up or down: scrolling the tabs is
@@ -589,7 +593,9 @@ final class SpaceSwipe {
         // Fingers to the left, or up, bring what is next.
         let target = cancelled || !far ? here : here + (travel < 0 ? 1 : -1)
         if target != here, let other = beyond(browser, target) {
+            letGoSpeed = speed
             leave(browser, for: other, step: target - here)
+            letGoSpeed = nil
             return
         }
         guard target != here, target >= 0, target <= furthest(browser, stroke: true) else {

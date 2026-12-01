@@ -110,7 +110,7 @@ extension VimKeys {
     /// ⌃1–⌃9 take them, each profile's under its name with profiles in
     /// one window. With spaces off, the one space's tabs.
     func openSpaces(in browser: Browser) {
-        guard browser.prefs.usesSpaces else { return openTabs(in: browser, fromSpaces: false) }
+        guard browser.showsSpaces else { return openTabs(in: browser, fromSpaces: false) }
         let list = browser.everySpace
         let shown = browser.spaceComing ?? browser.spaceID
         let letters = VimMenu.letters
@@ -145,7 +145,7 @@ extension VimKeys {
     }
 
     private func spaceTitle(_ id: UUID, in browser: Browser) -> String {
-        guard browser.prefs.usesSpaces else { return "Tabs" }
+        guard browser.showsSpaces else { return "Tabs" }
         return browser.everySpace.first { $0.id == id }?.name ?? "Tabs"
     }
 
@@ -302,7 +302,7 @@ extension VimKeys {
             return
         }
         let here = browser.spaces.contains { $0.id == target.space }
-        guard browser.prefs.usesSpaces, browser.everySpace.contains(where: { $0.id == target.space }),
+        guard browser.showsSpaces, browser.everySpace.contains(where: { $0.id == target.space }),
               !here || browser.parked[target.space]?.tabs.contains(where: { $0.id == target.tab }) == true
         else { return browser.announce("No previous tab") }
         browser.goToSpace(target.space)
