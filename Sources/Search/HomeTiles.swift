@@ -210,7 +210,7 @@ extension Browser {
     @discardableResult
     func addTile(from tab: Tab) -> TileAddress.Problem? {
         guard prefs.homeTiles, !tab.shy, let url = tab.address else { return .notAddress }
-        switch bookmarks.addTile(name: tab.label, url: url) {
+        switch bookmarks.addTile(name: Browser.ownTitle(of: tab), url: url) {
         case .success:
             announce("Added to new tabs")
             return nil
@@ -666,7 +666,7 @@ struct HomeTiles: View {
 
     private func open(_ tile: Bookmark) {
         guard let url = tile.address, TileAddress.allowed(url) else { return }
-        browser.openBookmark(url)
+        browser.openTile(url)
     }
 
     private func begin(_ what: Editing) {

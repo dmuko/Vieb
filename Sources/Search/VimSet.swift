@@ -132,6 +132,7 @@ enum VimSet {
         "mail.default": .settingsOnly("macOS asks before Wim opens email links"),
         "general.import": .settingsOnly("Bringing things over is a page of its own"),
         "general.exportSpaces": .settingsOnly("Exporting asks where to save the file"),
+        "general.exportBookmarks": .settingsOnly("Exporting asks where to save the file"),
         "icloud": .settingsOnly("Sync with iCloud is turned on and off in Settings"),
         "icloud.erase": .settingsOnly("Deleting Wim's data from iCloud asks first"),
         "handoff": .toggle(\.handoff),
@@ -152,9 +153,12 @@ enum VimSet {
         "sidebar.hides": .toggle(\.sideHides),
         "sidebar.slides": .toggle(\.slidesColumn),
         "sidebar.foldIcons": .toggle(\.foldsToIcons),
+        "sidebar.foldStays": .toggle(\.foldStaysPut),
+        "fold.saysOpenedBehind": .toggle(\.saysOpenedBehind),
         "fold.loadingLine": .toggle(\.showsLoadingLine),
         "layout.cards": .toggle(\.cards, glide: true),
         "layout.cardsFullScreen": .toggle(\.cardsInFullScreen),
+        "window.squareFolded": .toggle(\.squareFolded),
         "toolbar.left": .toggle(\.navigationLeft),
         "tabs.compact": .toggle(\.compactStrip, glide: true),
         "address.shown": .toggle(\.addressLine),
@@ -167,10 +171,16 @@ enum VimSet {
         "window.glass.grain": .number(\.glassGrain, 0...1),
         "tabs.liquid": .toggle(\.liquidTabs),
         "sidebar.roomy": .toggle(\.roomyTabs, glide: true),
+        "sidebar.roomy.squares": .toggle(\.roomySquares, glide: true),
         "sidebar.doorsUp": .toggle(\.doorsUp, glide: true),
+        "extensions.atAddress": .toggle(\.extensionsAtAddress, glide: true),
         "helm.shown": .settingsOnly("Back, Forward and Reload are three ticks of one row"),
-        "foot.shown": .settingsOnly("Extensions, Bookmarks and Profile are three ticks of one row"),
+        "foot.shown": .settingsOnly("New tab, Extensions, Bookmarks and Profile are four ticks of one row"),
         "sidebar.foldButton": .toggle(\.foldButton),
+        "sidebar.narrowIcons": VimSetting(kind: .toggle, read: { $0.narrowsToIcons ? "on" : "off" }, parse: { _, value in
+            guard let on = VimSet.bool(value) else { return nil }
+            return { prefs in VimSet.glide(true) { prefs.narrowsToIcons = on; if !on { prefs.narrowed = false } } }
+        }, values: [("on", "On"), ("off", "Off")]),
         "glyph": .choice(\.glyph),
         "tabs.highContrast": .toggle(\.highContrastText),
         "bookmarks.bar": .toggle(\.bookmarksBar),
@@ -191,14 +201,19 @@ enum VimSet {
                                      prefs.newTabPlace = place
                                      return true
                                  }),
+        "tabs.privateWindow": .toggle(\.privateTabsInSeparateWindow),
         "tabs.keepWindow": .toggle(\.keepWindowAfterLast),
+        "tabs.closeWindowWithPage": .toggle(\.closesWindowWithLastPage),
+        "tabs.closeUnderField": .toggle(\.closeUnderField),
         "tabs.closeGoesBack": .toggle(\.closeGoesBack),
         "home.tiles": .toggle(\.homeTiles),
         "tabs.switcherBehindFirst": .toggle(\.switcherBehindFirst),
         "tabs.switcherLeavesOutPins": .toggle(\.switcherLeavesOutPins),
+        "tabs.keysLeaveOutPins": .toggle(\.tabKeysLeaveOutPins),
         "tabs.lazy": .toggle(\.lazyTabs),
         "tabs.sleep": .choice(\.sleepChoice),
         "tabs.sleep.dim": .toggle(\.dimsSleepingTabs),
+        "tabs.memory": .toggle(\.showsTabMemory),
         "tabs.close.after": .choice(values: lives.map { ($0.name, $0.life.title) },
                                     read: { prefs in lives.first { $0.life == prefs.tabLife }?.name ?? "" },
                                     write: { prefs, name in
@@ -211,6 +226,7 @@ enum VimSet {
         "tabs.clickKeepsName": .toggle(\.tabClickKeepsName),
         "tabs.clickRenames": .toggle(\.tabClickRenames),
         "tabs.doubleClickTitleBar": .toggle(\.tabRowDoubleClickLikeTitleBar),
+        "tabs.tidy": .toggle(\.tidiesTitles),
         "tabs.mirror": .toggle(\.mirrorsTabs),
 
         // Browsing
@@ -248,6 +264,7 @@ enum VimSet {
         "spaces": .toggle(\.usesSpaces),
         "spaces.commandNumbers": .toggle(\.spacesOnCommand),
         "spaces.buttons": .toggle(\.spaceButtons),
+        "spaces.spread": .toggle(\.spreadDoor),
         "profiles": .settingsOnly("A new profile is named in a dialog"),
         "profiles.oneWindow": .toggle(\.profilesInOneWindow),
         "spaces.links": .toggle(\.sendsLinksToSpaces),
@@ -287,9 +304,12 @@ enum VimSet {
         "links.peek.stays": .toggle(\.peekStays),
         "links.optionSplit": .toggle(\.optionClickSplits),
         "split.controls": .toggle(\.splitControls),
+        "tabs.dropOnto": .toggle(\.splitsOnDrop),
+        "tabs.splitRow": .toggle(\.splitsSideBySide),
         "keys.backspaceBack": .toggle(\.backspaceGoesBack),
         "autoscroll": .toggle(\.autoScroll),
         "wheel.smooth": .toggle(\.wheelGlides),
+        "bookmarks.fromMenu": .settingsOnly("Bookmark and Go to selected address are two ticks of one row"),
         "vim.keys": .toggle(\.vimKeys),
         "vim.hints": .text(\.vimHintCharacters),
         "vim.maps": .settingsOnly("Mappings are lines, written in their own field"),
@@ -321,7 +341,7 @@ enum VimSet {
     /// a row of several lines (each line is its own) nor a note.
     static var rows: [SettingsItem] {
         let holders = Set(SettingsIndex.items.compactMap(\.within))
-        return SettingsIndex.items.filter { $0.kind != .note && !holders.contains($0.id) }
+        return SettingsIndex.items.filter { $0.kind != .note && !(holders.contains($0.id) && $0.keys.isEmpty) }
     }
 
     nonisolated static func bool(_ value: String) -> Bool? {

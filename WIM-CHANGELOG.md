@@ -13,6 +13,10 @@ section becomes the notes on the GitHub release. See [FORK.md](FORK.md).
 
 ## Unreleased
 
+### Changed
+
+- Vim keys: `:set` knows the settings Search added in 1.0.23 and 1.0.24 (`general.exportBookmarks`, `sidebar.foldStays`, `fold.saysOpenedBehind`, `window.squareFolded`, `sidebar.roomy.squares`, `extensions.atAddress`, `sidebar.narrowIcons`, `tabs.privateWindow`, `tabs.closeWindowWithPage`, `tabs.closeUnderField`, `tabs.keysLeaveOutPins`, `tabs.memory`, `tabs.tidy`, `spaces.spread`, `tabs.dropOnto`, `tabs.splitRow`, `bookmarks.fromMenu`), and keeps settings that now have sub-options (`sidebar.roomy`, `tabs.newPlace`, `tabs.keepWindow`) accessible from `:set`. The site card's new Share… row is walkable with Vim keys (`j`/`k`). `swift test --filter VimSetTests`
+
 ## 1.0.22.5 — 2026-12-01
 
 ### Added

@@ -46,6 +46,42 @@ final class IconBackdropTests: XCTestCase {
         let template = icon(.black)
         template.isTemplate = true
         XCTAssertNil(IconBackdrop.kind(for: template, dark: true), "Search's own symbols take the row's ink")
+        // X's icon: a white cross on its own black tile reads on the dark
+        // square, and the yellow badge with a black glyph on the light one.
+        let x = NSImage(size: NSSize(width: 32, height: 32), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6).fill()
+            NSColor.white.setStroke()
+            for (a, b) in [(NSPoint(x: 8, y: 8), NSPoint(x: 24, y: 24)), (NSPoint(x: 8, y: 24), NSPoint(x: 24, y: 8))] {
+                let line = NSBezierPath(); line.move(to: a); line.line(to: b); line.lineWidth = 4; line.stroke()
+            }
+            return true
+        }
+        XCTAssertNil(IconBackdrop.kind(for: x, dark: true), "A tile that carries its own light glyph reads")
+        let badge = icon(NSColor(srgbRed: 1, green: 0.93, blue: 0.3, alpha: 1), ring: .black)
+        XCTAssertNil(IconBackdrop.kind(for: badge, dark: false), "A pale badge with a dark ring reads")
+        // A small "c" in a circle on the site's own white tile: the tile is
+        // its edge, so no dark plate (it drew a black frame round it).
+        let tile = NSImage(size: NSSize(width: 32, height: 32), flipped: false) { rect in
+            NSColor.white.setFill(); rect.fill()
+            NSColor(white: 0.15, alpha: 1).setStroke()
+            let ring = NSBezierPath(ovalIn: rect.insetBy(dx: 11, dy: 11)); ring.lineWidth = 1; ring.stroke()
+            return true
+        }
+        XCTAssertNil(IconBackdrop.kind(for: tile, dark: false), "A white tile carries its own edge")
+        // Google's coloured G and a green circle read by their colours.
+        let g = NSImage(size: NSSize(width: 32, height: 32), flipped: false) { _ in
+            let colours: [NSColor] = [.systemRed, .systemYellow, .systemGreen, .systemBlue]
+            for (i, c) in colours.enumerated() {
+                let arc = NSBezierPath()
+                arc.appendArc(withCenter: NSPoint(x: 16, y: 16), radius: 11, startAngle: CGFloat(i) * 80 + 30, endAngle: CGFloat(i + 1) * 80 + 30)
+                arc.lineWidth = 6; c.setStroke(); arc.stroke()
+            }
+            return true
+        }
+        XCTAssertNil(IconBackdrop.kind(for: g, dark: false), "A coloured G reads on the light square")
+        let green = icon(NSColor(srgbRed: 0.12, green: 0.84, blue: 0.38, alpha: 1))
+        XCTAssertNil(IconBackdrop.kind(for: green, dark: false), "A green circle reads by its colour")
         let empty = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { _ in true }
         XCTAssertNil(IconBackdrop.kind(for: empty, dark: false), "Nothing opaque, nothing to judge")
     }

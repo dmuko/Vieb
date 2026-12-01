@@ -37,12 +37,16 @@ struct PaneStageView: NSViewRepresentable {
     var squareTop = false
     /// The page filling the screen, if one is (see SplitStage.immersed).
     var immersed: Tab.ID? = nil
+    /// Leave the stage and its card ground clear so a full-window Home
+    /// background shows seamlessly behind a blank tab (#1807).
+    var transparent = false
 
     func makeNSView(context: Context) -> PaneStage { PaneStage() }
 
     func updateNSView(_ stage: PaneStage, context: Context) {
         stage.corner = corner
         stage.squareTop = squareTop
+        stage.transparent = transparent
         stage.immersedID = immersed
         stage.onCommit = commit
         stage.onFocus = focus
@@ -74,6 +78,15 @@ final class PaneStage: NSView {
     var squareTop = false {
         didSet {
             guard squareTop != oldValue else { return }
+            paint()
+            needsLayout = true
+        }
+    }
+    /// Leave the stage clear while a full-window Home background paints
+    /// behind a blank tab (#1807).
+    var transparent = false {
+        didSet {
+            guard transparent != oldValue else { return }
             paint()
             needsLayout = true
         }
@@ -120,8 +133,10 @@ final class PaneStage: NSView {
                 : CGSize(width: slot.frame.width - seen.width, height: slot.frame.height - seen.height)
             slot.clip(short: short, corner: corner, squareTop: squareTop)
             // The edge would be cut on the card's far sides: none while
-            // the card is short of the page.
-            slot.layer?.borderWidth = corner > 0 && whole ? hairline : 0
+            // the card is short of the page, on an unused slot holding a PiP
+            // view, or while a full-window Home background paints through.
+            let activeSlot = index < tabs.count && shown(index)
+            slot.layer?.borderWidth = corner > 0 && whole && activeSlot && !transparent ? hairline : 0
             if index < shadows.count {
                 let shadow = shadows[index]
                 if !seen.isNull { shadow.frame = seen }
@@ -384,15 +399,16 @@ final class PaneStage: NSView {
     /// The cards' edges and shadows, in this appearance's colours; nothing
     /// without corners, where the pages fill the stage as they always did.
     private func paint() {
-        let card = corner > 0
+        let card = corner > 0 && !transparent
         for line in dividers { line.card = card }
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let edge = NSColor.labelColor.withAlphaComponent(CardEdge.edge).cgColor
             let ground = Palette.NS.ground.cgColor
-            layer?.backgroundColor = card ? NSColor.clear.cgColor : ground
+            layer?.backgroundColor = (card || transparent) ? NSColor.clear.cgColor : ground
             let hairline = 1 / max(1, window?.backingScaleFactor ?? 2)
-            for slot in slots {
-                slot.layer?.borderWidth = card ? hairline : 0
+            for (index, slot) in slots.enumerated() {
+                let activeSlot = index < tabs.count && shown(index)
+                slot.layer?.borderWidth = card && activeSlot ? hairline : 0
                 slot.layer?.borderColor = edge
             }
             // In this flipped stage, the cards' bottom is the maximum y.
@@ -491,19 +507,22 @@ final class PaneStage: NSView {
         for (index, slot) in slots.enumerated() {
             let frame = index < frames.count ? frames[index] : .zero
             let visible = index < tabs.count && shown(index) && frame.width > 0
-            slot.isHidden = !visible
+            let heldPiP = !visible && (slot.hasHeldPictureInPicture || slot.subviews.contains { StageView.inPictureInPicture($0) })
+            slot.isHidden = !visible && !heldPiP
             // Grown, by a page not already covered for it by ⌘S's cover.
             if visible, slot.frame.width > 0,
                frame.width > slot.frame.width + 0.5 || frame.height > slot.frame.height + 0.5,
                !((page(tabs[index]) as? WKWebView).map { FoldCover.coming.contains($0) } ?? false) {
                 grew = true
             }
-            if slot.frame != frame { slot.frame = frame }
+            let targetFrame = heldPiP ? area : frame
+            if slot.frame != targetFrame { slot.frame = targetFrame }
+            if heldPiP { slot.layer?.borderWidth = 0 }
             if index < shadows.count {
                 // Pages run the stage's full height, so its flip is no matter.
                 let shadow = shadows[index]
                 shadow.frame = frame
-                shadow.isHidden = corner == 0 || !visible
+                shadow.isHidden = transparent || corner == 0 || !visible
             }
             // No line round the page the keys go to: as a card or edge to
             // edge, it read as a stray frame on one page of two (Drice,

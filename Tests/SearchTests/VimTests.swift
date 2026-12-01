@@ -556,7 +556,7 @@ final class VimTests: XCTestCase {
         XCTAssertTrue(all.contains { $0.name == "view.reader" && $0.section == "Menus" && $0.keys == "⇧⌘R" })
         XCTAssertTrue(all.contains { $0.name == "removeRow" }, "dd's, a list's")
         XCTAssertEqual(Set(all.map { $0.name.lowercased() }).count, all.count, "a name once")
-        XCTAssertEqual(all.first { $0.name == "nextTab" }?.keys, "K")
+        XCTAssertEqual(all.first { $0.name == "nextTab" }?.keys, browser.prefs.sidebar ? "J" : "K")
         XCTAssertEqual(VimHelp.commandRows("gt", map: vim.map).first?.name, "nextTab", "the keys typed find their command")
         XCTAssertEqual(VimHelp.commandRows("reading", map: vim.map).prefix(2).map(\.name), ["reader", "view.reader"],
                        "and a word of what it does")
