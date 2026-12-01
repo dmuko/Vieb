@@ -13,7 +13,9 @@ section becomes the notes on the GitHub release. See [FORK.md](FORK.md).
 
 ## Unreleased
 
-On Search 1.0.24 (140 commits since the last merge): what those bring is under 1.0.23 and 1.0.24 in [CHANGELOG.md](CHANGELOG.md).
+## 1.0.24.1 — 2026-12-01
+
+On Search 1.0.24 (140 commits since the last merge): what those bring is under 1.0.23 and 1.0.24 in [CHANGELOG.md](https://github.com/dmuko/Wim/blob/wim-1.0.24.1/CHANGELOG.md).
 
 ### Changed
 
